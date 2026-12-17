@@ -1,0 +1,80 @@
+# Seed for data/birdnet-go/config/config.yaml, rendered ONCE by `./deploy.sh init`
+# (placeholders like __TZ__ are filled from .env). After that BirdNET-Go owns the
+# file: change settings in its web UI (http://<host>:8090/settings).
+#
+# Only keys that differ from BirdNET-Go's defaults are set. The detection
+# settings follow Fugleramme's recommended detector config
+# (fugleramme/detector/config/config.yaml.template).
+
+birdnet:
+  locale: en-us
+  threshold: __BIRDNET_THRESHOLD__
+  latitude: __BIRDNET_LATITUDE__
+  longitude: __BIRDNET_LONGITUDE__
+  threads: __BIRDNET_THREADS__
+  overlap: 2.2              # ~4 looks at each sound instead of 1
+  rangefilter:
+    threshold: 0.05         # cut species unlikely at this location and week
+
+realtime:
+  interval: 15              # min seconds between repeat detections of a species
+  falsepositivefilter:
+    level: 2                # moderate
+  dynamicthreshold:
+    enabled: false          # a confident hit would lower the bar to 0.2 for 24 h
+  audio:
+    # No sound card: audio arrives over the network (below). When a USB mic is
+    # plugged into this host instead, pick it in Settings -> Audio.
+    sources: []
+    export:
+      enabled: true         # clips per detection, retention at upstream defaults
+
+  rtsp:
+    streams:
+      # Phase 1A: the bird audio simulator publishes here (compose `dev`
+      # profile). Phase 2+: replace with the remote mic station, e.g.
+      # rtsp://micpi.local:8554/garden (birdnet-go-remote-mic).
+      - name: Simulated garden
+        url: rtsp://mediamtx:8554/birdsim
+        type: rtsp
+        transport: tcp
+
+output:
+  sqlite:
+    enabled: true
+    path: /data/birdnet.db
+
+# BirdNET-Go defaults every module to debug (~80 MB/day of logs). The logs dir
+# is a tmpfs in docker-compose.yml as well, so a runaway logger fills RAM, not
+# the SD card.
+logging:
+  default_level: info
+  file_output:
+    max_size: 10
+    max_age: 7
+    max_rotated_files: 2
+    compress: true
+  modules:
+    access: {level: info}
+    analysis: {level: info}
+    api: {level: info}
+    audio: {level: info}
+    auth: {level: info}
+    backup: {level: info}
+    birdnet: {level: info}
+    birdweather: {level: info}
+    config: {level: info}
+    datastore: {level: info}
+    diskmanager: {level: info}
+    ebird: {level: info}
+    events: {level: info}
+    imageprovider: {level: info}
+    monitor: {level: info}
+    mqtt: {level: info}
+    notifications: {level: info}
+    securefs: {level: info}
+    security: {level: info}
+    spectrogram: {level: info}
+    support: {level: info}
+    telemetry: {level: info}
+    weather: {level: info}

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>birdsim · simulated microphone</title>
+<style>
+  body { font: 14px/1.45 system-ui, sans-serif; margin: 0; color: #222; background: #faf8f4; }
+  header { padding: 12px 20px; background: #2f3b2f; color: #eef; display: flex; gap: 16px; align-items: baseline; }
+  header h1 { font-size: 18px; margin: 0; }
+  main { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.3fr); gap: 20px; padding: 16px 20px; }
+  section { background: #fff; border: 1px solid #e3ded3; border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; }
+  h2 { font-size: 14px; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .04em; color: #555; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { padding: 4px 6px; border-bottom: 1px solid #eee; text-align: left; vertical-align: top; }
+  button { cursor: pointer; padding: 3px 9px; }
+  input[type=number] { width: 4.5em; }
+  .muted { color: #888; font-size: 12px; }
+  .ok { color: #1d7a32; font-weight: 600; } .bad { color: #b3261e; font-weight: 600; } .wait { color: #9a6b00; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+  pre { background: #f4f1ea; padding: 8px; max-height: 160px; overflow: auto; font-size: 12px; margin: 6px 0 0; }
+</style>
+</head>
+<body>
+<header><h1>birdsim</h1><span id="pub">publisher: …</span></header>
+<main>
+  <div>
+    <section>
+      <h2>Library</h2>
+      <div class="row">
+        Play up to <input id="seconds" type="number" value="20" min="3" max="600"> s,
+        × <input id="repeat" type="number" value="1" min="1" max="20">
+        <button id="replay">Repeat last</button>
+      </div>
+      <table id="library"><tbody></tbody></table>
+      <p class="muted" id="missing"></p>
+      <div class="row"><button id="fetch">Download recordings</button><span class="muted">Wikimedia Commons (or xeno-canto with an API key) + BirdNET-Go's sample soundscape</span></div>
+      <pre id="fetchlog" hidden></pre>
+    </section>
+    <section>
+      <h2>Scenarios</h2>
+      <div class="row"><button id="day">Compressed day</button> in <input id="dayMinutes" type="number" value="20" min="2"> min</div>
+      <div class="row"><button id="week">Compressed week</button> at <input id="weekMinutes" type="number" value="6" min="2"> min/day</div>
+      <div class="row"><button id="silence">Silence</button> for <input id="silenceSeconds" type="number" value="60" min="1"> s</div>
+      <div class="row"><button id="stop">Stop and clear queue</button></div>
+      <p class="muted">Audio runs in real time; BirdNET-Go stamps detections with the wall clock. To test a whole
+        week of painting lifecycle in minutes, use the controller's simulated detections (<code>bp sim fast-week</code>).</p>
+    </section>
+  </div>
+  <div>
+    <section><h2>Now playing</h2><div id="now" class="muted">nothing</div></section>
+    <section><h2>Queue</h2><table id="queue"><tbody></tbody></table></section>
+    <section><h2>Played · did BirdNET-Go hear it?</h2><table id="history"><tbody></tbody></table></section>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body || {}) }).then(async r => { if (!r.ok) alert((await r.json()).detail || r.status); return r; });
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+async function loadLibrary() {
+  const lib = await (await fetch("api/library")).json();
+  $("library").tBodies[0].innerHTML = lib.entries.map(e => `<tr>
+    <td><b>${esc(e.common)}</b><div class="muted">${esc(e.scientific)} · ${e.clips.length} clip(s)</div></td>
+    <td><button data-play="${esc(e.key)}">Play</button></td></tr>`).join("") ||
+    `<tr><td class="muted">Empty. Download recordings below.</td></tr>`;
+  $("missing").textContent = lib.missing_from_catalog.length ? `No recordings yet: ${lib.missing_from_catalog.join(", ")}` : "";
+}
+
+$("library").addEventListener("click", e => {
+  const key = e.target.dataset.play;
+  if (key) post("api/play", { species: key, seconds: +$("seconds").value, repeat: +$("repeat").value });
+});
+$("replay").onclick = () => post(`api/replay?seconds=${+$("seconds").value}`);
+$("day").onclick = () => post("api/scenario/day", { minutes: +$("dayMinutes").value });
+$("week").onclick = () => post("api/scenario/week", { minutes_per_day: +$("weekMinutes").value });
+$("silence").onclick = () => post("api/silence", { seconds: +$("silenceSeconds").value });
+$("stop").onclick = () => post("api/stop");
+$("fetch").onclick = async () => { await post("api/library/fetch", {}); $("fetchlog").hidden = false; };
+
+function verdict(v) {
+  if (!v) return "";
+  if (v.status === "detected") return `<span class="ok">✓ heard (${(v.confidence * 100).toFixed(0)}%)</span>`;
+  if (v.status === "missed") {
+    const other = (v.heard || []).map(h => h.common).join(", ");
+    return `<span class="bad">✗ not heard</span>${other ? `<div class="muted">heard instead: ${esc(other)}</div>` : ""}`;
+  }
+  return `<span class="wait">… checking</span>${v.last_error ? `<div class="muted">${esc(v.last_error)}</div>` : ""}`;
+}
+
+const time = t => t ? new Date(t).toLocaleTimeString() : "";
+
+async function tick() {
+  try {
+    const s = await (await fetch("api/status")).json();
+    $("pub").textContent = `publisher: ${s.publisher.state} → ${s.publisher.url}` + (s.publisher.last_error ? ` (${s.publisher.last_error})` : "");
+    const n = s.now_playing;
+    $("now").innerHTML = n ? `<b>${esc(n.label)}</b> <span class="muted">${esc(n.status)} · ${esc(n.clip || "")}</span>` : "nothing (noise floor)";
+    $("queue").tBodies[0].innerHTML = s.queue.slice(0, 30).map(i => `<tr><td>${esc(i.label)}</td><td class="muted">${esc(i.clip || "")}</td></tr>`).join("")
+      + (s.queue.length > 30 ? `<tr><td class="muted">… ${s.queue.length - 30} more</td></tr>` : "");
+    $("history").tBodies[0].innerHTML = s.history.filter(i => i.kind === "play").map(i => `<tr>
+      <td>${time(i.started_at)}</td><td><b>${esc(i.label)}</b><div class="muted">${esc(i.clip)} ${i.error ? "· " + esc(i.error) : ""}</div></td>
+      <td>${i.status === "done" ? verdict(i.verification) : esc(i.status)}</td></tr>`).join("");
+    const f = await (await fetch("api/library/fetch")).json();
+    if (f.log.length) { $("fetchlog").hidden = false; $("fetchlog").textContent = f.log.join("\n") + (f.running ? "\n…" : "\nDone."); }
+    if (f.running || (f.log.length && !tick.loaded)) { await loadLibrary(); tick.loaded = !f.running; }
+  } catch (e) { $("pub").textContent = "birdsim unreachable"; }
+  setTimeout(tick, 2000);
+}
+loadLibrary(); tick();
+</script>
+</body>
+</html>

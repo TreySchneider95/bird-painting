@@ -1,0 +1,29 @@
+{
+  "_comment": "Test species for simulations, shared by the painting controller and the audio simulator. Scientific names are BirdNET v2.4 labels. 'artwork' records whether Fugleramme 1.1.0 ships a plate for the species (checked against assets/artwork/classic). 'rarity' drives simulated populations. Any other BirdNET scientific name can still be used directly.",
+  "species": [
+    {"scientific": "Cardinalis cardinalis", "common": "Northern Cardinal", "aliases": ["cardinal"], "rarity": "common", "artwork": true},
+    {"scientific": "Turdus migratorius", "common": "American Robin", "aliases": ["robin"], "rarity": "common", "artwork": true},
+    {"scientific": "Cyanocitta cristata", "common": "Blue Jay", "aliases": ["jay"], "rarity": "common", "artwork": true},
+    {"scientific": "Poecile atricapillus", "common": "Black-capped Chickadee", "aliases": ["chickadee"], "rarity": "common", "artwork": true},
+    {"scientific": "Haemorhous mexicanus", "common": "House Finch", "aliases": ["finch"], "rarity": "common", "artwork": true},
+    {"scientific": "Spinus tristis", "common": "American Goldfinch", "aliases": ["goldfinch"], "rarity": "common", "artwork": true},
+    {"scientific": "Zenaida macroura", "common": "Mourning Dove", "aliases": ["dove"], "rarity": "common", "artwork": true},
+    {"scientific": "Junco hyemalis", "common": "Dark-eyed Junco", "aliases": ["junco"], "rarity": "common", "artwork": true},
+    {"scientific": "Passer domesticus", "common": "House Sparrow", "aliases": ["sparrow"], "rarity": "common", "artwork": true},
+    {"scientific": "Sturnus vulgaris", "common": "European Starling", "aliases": ["starling"], "rarity": "common", "artwork": true},
+    {"scientific": "Dryobates pubescens", "common": "Downy Woodpecker", "aliases": ["downy"], "rarity": "common", "artwork": true},
+    {"scientific": "Melanerpes carolinus", "common": "Red-bellied Woodpecker", "aliases": ["red-bellied"], "rarity": "common", "artwork": true},
+    {"scientific": "Sitta carolinensis", "common": "White-breasted Nuthatch", "aliases": ["nuthatch"], "rarity": "common", "artwork": true},
+    {"scientific": "Corvus brachyrhynchos", "common": "American Crow", "aliases": ["crow"], "rarity": "common", "artwork": true},
+    {"scientific": "Baeolophus bicolor", "common": "Tufted Titmouse", "aliases": ["titmouse"], "rarity": "uncommon", "artwork": true},
+    {"scientific": "Thryothorus ludovicianus", "common": "Carolina Wren", "aliases": ["wren"], "rarity": "uncommon", "artwork": true},
+    {"scientific": "Colaptes auratus", "common": "Northern Flicker", "aliases": ["flicker"], "rarity": "uncommon", "artwork": true},
+    {"scientific": "Dryobates villosus", "common": "Hairy Woodpecker", "aliases": ["hairy"], "rarity": "uncommon", "artwork": true},
+    {"scientific": "Bombycilla cedrorum", "common": "Cedar Waxwing", "aliases": ["waxwing"], "rarity": "uncommon", "artwork": true},
+    {"scientific": "Bubo virginianus", "common": "Great Horned Owl", "aliases": ["owl", "great horned"], "rarity": "uncommon", "artwork": true},
+    {"scientific": "Megascops asio", "common": "Eastern Screech-Owl", "aliases": ["screech owl"], "rarity": "uncommon", "artwork": true},
+    {"scientific": "Agelaius phoeniceus", "common": "Red-winged Blackbird", "aliases": ["blackbird"], "rarity": "uncommon", "artwork": true},
+    {"scientific": "Bubo scandiacus", "common": "Snowy Owl", "aliases": ["snowy"], "rarity": "rare", "artwork": true},
+    {"scientific": "Zonotrichia querula", "common": "Harris's Sparrow", "aliases": ["harris"], "rarity": "rare", "artwork": false}
+  ]
+}

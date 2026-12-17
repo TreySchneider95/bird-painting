@@ -1,0 +1,12 @@
+[project]
+name = "painting-controller"
+version = "0.1.0"
+description = "Painting lifecycle, archives and simulated detections in front of Fugleramme"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 110

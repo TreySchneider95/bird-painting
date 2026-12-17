@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Virtual e-ink painting</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #1d1c1a; color: #ddd; font: 13px/1.4 system-ui, sans-serif; }
+  #stage { position: fixed; inset: 0; display: grid; place-items: center; }
+  #bezel { background: #f3efe6; padding: var(--mat, 28px); box-shadow: 0 10px 40px #000a; }
+  canvas { display: block; max-width: calc(100vw - 2 * var(--mat, 28px) - 40px);
+           max-height: calc(100vh - 2 * var(--mat, 28px) - 40px); image-rendering: pixelated; }
+  body.fs #bezel { padding: 0; box-shadow: none; background: none; }
+  body.fs canvas { max-width: 100vw; max-height: 100vh; }
+  #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; }
+  #hud { position: fixed; left: 12px; bottom: 10px; opacity: .75; white-space: pre; font: 12px ui-monospace, monospace; }
+  #hud.offline { color: #f99; opacity: 1; }
+  body.fs #hud, body.fs #panel { display: none; }
+  #panel { position: fixed; top: 10px; right: 10px; background: #2b2a27ee; padding: 10px 12px; border-radius: 8px; width: 250px; }
+  #panel[hidden] { display: none; }
+  #panel label { display: flex; justify-content: space-between; gap: 8px; margin: 4px 0; }
+  #panel input, #panel select { width: 120px; }
+  #panel .row { display: flex; gap: 6px; margin-top: 8px; }
+  button { cursor: pointer; }
+  #toggle { position: fixed; top: 10px; right: 10px; }
+  body.fs #toggle { display: none; }
+</style>
+</head>
+<body>
+<div id="stage"><div id="bezel"><canvas id="glass" width="800" height="480"></canvas></div></div>
+<div id="flash"></div>
+<div id="hud">starting…</div>
+<button id="toggle" title="Settings (S)">⚙</button>
+<form id="panel" hidden>
+  <label>Painting <select name="channel"></select></label>
+  <label>Image
+    <select name="source">
+      <option value="frame.png">Panel page (6-colour, dithered)</option>
+      <option value="collage.png">Web page (full colour)</option>
+    </select>
+  </label>
+  <label>Palette
+    <select name="palette">
+      <option value="ideal">Spectra 6, ideal</option>
+      <option value="muted">Spectra 6, as printed ink</option>
+      <option value="none">Full colour</option>
+    </select>
+  </label>
+  <label>Width <input name="width" type="number" min="100" max="4000"></label>
+  <label>Height <input name="height" type="number" min="100" max="4000"></label>
+  <label>Orientation
+    <select name="orientation">
+      <option value="landscape">Landscape</option>
+      <option value="portrait">Portrait</option>
+    </select>
+  </label>
+  <label>Rotate by frame header <input name="rotate" type="checkbox"></label>
+  <label>Check every (s) <input name="poll" type="number" min="2" max="3600"></label>
+  <label>Refresh flash <input name="flash" type="checkbox"></label>
+  <div class="row">
+    <button type="button" id="fullscreen">Fullscreen (F)</button>
+    <button type="button" id="now">Check now</button>
+  </div>
+</form>
+<script>
+"use strict";
+// A browser stand-in for a battery e-ink frame. It behaves like the device will:
+// poll the painting with If-None-Match, do nothing on 304, repaint only on change,
+// and keep showing the last good picture through outages (also across reloads).
+
+const PANELS = { "7.3": [800, 480], "13.3": [1600, 1200], "7.5": [1024, 600], "5.7": [600, 448], "4": [640, 400] };
+const IDEAL = [[0,0,0],[255,255,255],[255,255,0],[255,0,0],[0,0,255],[0,255,0]];
+const MUTED = [[28,30,33],[226,222,210],[226,203,52],[170,38,36],[37,74,150],[46,96,58]];
+const DEFAULTS = { channel: "sim", source: "frame.png", palette: "muted", width: 800, height: 480,
+                   orientation: "landscape", rotate: true, poll: 10, flash: true };
+
+const params = new URLSearchParams(location.search);
+const cfg = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("eink.cfg") || "{}") };
+for (const key of Object.keys(DEFAULTS)) {
+  if (!params.has(key)) continue;
+  const v = params.get(key);
+  cfg[key] = typeof DEFAULTS[key] === "number" ? Number(v) : typeof DEFAULTS[key] === "boolean" ? v !== "0" && v !== "false" : v;
+}
+if (params.has("panel") && PANELS[params.get("panel")]) [cfg.width, cfg.height] = PANELS[params.get("panel")];
+
+const glass = document.getElementById("glass"), ctx = glass.getContext("2d", { willReadFrequently: true });
+const hud = document.getElementById("hud"), panel = document.getElementById("panel"), flash = document.getElementById("flash");
+const state = { etag: null, lastCheck: null, lastChange: null, error: null, bitmap: null, rotation: 0, timer: null, stats: { ok: 0, notModified: 0, failed: 0 } };
+
+const cacheKey = () => `eink.last.${cfg.channel}.${cfg.source}`;
+
+function size() {
+  const [a, b] = [cfg.width, cfg.height];
+  return cfg.orientation === "portrait" ? [Math.min(a, b), Math.max(a, b)] : [Math.max(a, b), Math.min(a, b)];
+}
+
+function nearest(r, g, b, palette) {
+  let best = 0, bestD = Infinity;
+  for (let i = 0; i < palette.length; i++) {
+    const p = palette[i], d = (r - p[0]) ** 2 + (g - p[1]) ** 2 + (b - p[2]) ** 2;
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  return best;
+}
+
+// Floyd–Steinberg onto the six inks, then (optionally) show them as real ink looks.
+function quantize(image, w, h) {
+  const d = image.data, err = new Float32Array(w * h * 3);
+  for (let i = 0; i < w * h; i++) { err[i*3] = d[i*4]; err[i*3+1] = d[i*4+1]; err[i*3+2] = d[i*4+2]; }
+  const show = cfg.palette === "muted" ? MUTED : IDEAL;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, r = err[i*3], g = err[i*3+1], b = err[i*3+2];
+    const k = nearest(r, g, b, IDEAL), p = IDEAL[k];
+    d[i*4] = show[k][0]; d[i*4+1] = show[k][1]; d[i*4+2] = show[k][2];
+    const er = r - p[0], eg = g - p[1], eb = b - p[2];
+    const spread = (dx, dy, f) => {
+      const nx = x + dx, ny = y + dy; if (nx < 0 || nx >= w || ny >= h) return;
+      const j = (ny * w + nx) * 3; err[j] += er * f; err[j+1] += eg * f; err[j+2] += eb * f;
+    };
+    spread(1, 0, 7/16); spread(-1, 1, 3/16); spread(0, 1, 5/16); spread(1, 1, 1/16);
+  }
+}
+
+// frame.png is already dithered to the ideal six; just re-tint it for realism.
+function retint(image) {
+  if (cfg.palette !== "muted") return;
+  const d = image.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const k = nearest(d[i], d[i+1], d[i+2], IDEAL);
+    d[i] = MUTED[k][0]; d[i+1] = MUTED[k][1]; d[i+2] = MUTED[k][2];
+  }
+}
+
+function paint() {
+  const [w, h] = size();
+  glass.width = w; glass.height = h;
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);
+  if (!state.bitmap) return;
+  const bmp = state.bitmap, turn = cfg.rotate ? state.rotation : 0;
+  const quarter = turn === 90 || turn === 270;
+  const [bw, bh] = quarter ? [bmp.height, bmp.width] : [bmp.width, bmp.height];
+  const scale = Math.min(w / bw, h / bh);
+  ctx.save();
+  ctx.translate(w / 2, h / 2);
+  ctx.rotate(-turn * Math.PI / 180);  // Fugleramme's rotation is counter-clockwise
+  ctx.imageSmoothingEnabled = cfg.source !== "frame.png";
+  ctx.drawImage(bmp, -bmp.width * scale / 2, -bmp.height * scale / 2, bmp.width * scale, bmp.height * scale);
+  ctx.restore();
+  if (cfg.palette === "none") return;
+  const image = ctx.getImageData(0, 0, w, h);
+  if (cfg.source === "frame.png" && scale === 1) retint(image); else quantize(image, w, h);
+  ctx.putImageData(image, 0, 0);
+}
+
+async function show(blob, animate) {
+  state.bitmap = await createImageBitmap(blob);
+  if (animate && cfg.flash) {   // a Spectra 6 full refresh flashes for ~15-20 s; this is a short nod to it
+    for (const colour of ["#000", "#fff", "#000", "#fff"]) {
+      flash.style.background = colour; flash.style.opacity = 1;
+      await new Promise(r => setTimeout(r, 180));
+    }
+    flash.style.opacity = 0;
+  }
+  paint();
+}
+
+function remember(blob, etag, rotation) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    try { localStorage.setItem(cacheKey(), JSON.stringify({ data: reader.result, etag, rotation, at: Date.now() })); }
+    catch (e) { /* quota: the picture stays on screen anyway */ }
+  };
+  reader.readAsDataURL(blob);
+}
+
+async function restore() {
+  const saved = JSON.parse(localStorage.getItem(cacheKey()) || "null");
+  state.etag = null; state.bitmap = null; state.rotation = 0;
+  if (!saved) { paint(); return; }
+  state.etag = saved.etag; state.rotation = saved.rotation || 0; state.lastChange = new Date(saved.at);
+  await show(await (await fetch(saved.data)).blob(), false);
+}
+
+async function check() {
+  clearTimeout(state.timer);
+  state.lastCheck = new Date();
+  try {
+    const headers = state.etag ? { "If-None-Match": state.etag } : {};
+    const res = await fetch(`frames/${cfg.channel}/${cfg.source}`, { headers, cache: "no-store" });
+    if (res.status === 304) { state.stats.notModified++; state.error = null; }
+    else if (res.ok) {
+      const blob = await res.blob();
+      state.etag = res.headers.get("ETag");
+      state.rotation = Number(res.headers.get("Fugleramme-Rotation") || 0);
+      state.lastChange = new Date(); state.stats.ok++; state.error = null;
+      remember(blob, state.etag, state.rotation);
+      await show(blob, true);
+    } else {
+      state.stats.failed++;
+      state.error = res.status === 404 && cfg.source === "frame.png"
+        ? "404: enable 'External e-ink panel' in Fugleramme's admin (Frame tab)"
+        : `HTTP ${res.status} (showing the last good picture)`;
+    }
+  } catch (e) {
+    state.stats.failed++; state.error = `offline: ${e.message} (showing the last good picture)`;
+  }
+  render();
+  state.timer = setTimeout(check, cfg.poll * 1000);
+}
+
+function render() {
+  const t = d => d ? d.toLocaleTimeString() : "never";
+  const s = state.stats;
+  hud.className = state.error ? "offline" : "";
+  hud.textContent =
+    `${cfg.channel} · ${cfg.source} · ${glass.width}×${glass.height} · every ${cfg.poll}s\n` +
+    `checked ${t(state.lastCheck)} · changed ${t(state.lastChange)} · 200×${s.ok} 304×${s.notModified} fail×${s.failed}` +
+    (state.error ? `\n${state.error}` : "");
+}
+
+function syncForm() {
+  for (const el of panel.elements) {
+    if (!el.name) continue;
+    if (el.type === "checkbox") el.checked = cfg[el.name]; else el.value = cfg[el.name];
+  }
+}
+
+panel.addEventListener("change", async () => {
+  const before = cacheKey();
+  for (const el of panel.elements) {
+    if (!el.name) continue;
+    cfg[el.name] = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value;
+  }
+  localStorage.setItem("eink.cfg", JSON.stringify(cfg));
+  if (cacheKey() !== before) await restore(); else paint();
+  check();
+});
+document.getElementById("toggle").onclick = () => { panel.hidden = !panel.hidden; };
+document.getElementById("now").onclick = () => check();
+const fullscreen = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+document.getElementById("fullscreen").onclick = fullscreen;
+document.addEventListener("fullscreenchange", () => document.body.classList.toggle("fs", !!document.fullscreenElement));
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT") return;
+  if (e.key === "f") fullscreen();
+  if (e.key === "s") panel.hidden = !panel.hidden;
+});
+
+(async () => {
+  const channels = await fetch("frames").then(r => r.json()).catch(() => ["live", "sim"]);
+  panel.elements.channel.innerHTML = channels.map(c => `<option>${c}</option>`).join("");
+  if (!channels.includes(cfg.channel)) cfg.channel = channels[0];
+  syncForm();
+  await restore();
+  render();
+  check();
+})();
+</script>
+</body>
+</html>
