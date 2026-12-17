@@ -18,24 +18,18 @@ def _flag(value: str) -> bool:
 class Settings(BaseModel):
     tz: str = "America/Chicago"
     data_dir: Path = Path("/data")
-    catalog_path: Path = Path("/catalog/species.json")
 
     birdnet_go_url: str = "http://birdnet-go:8080"
-    live_channel_enabled: bool = True
     live_frame_url: str | None = "http://fugleramme:8080"
-    sim_frame_url: str | None = "http://fugleramme-sim:8080"
     public_host: str = "barpi"
     live_frame_public_port: int = 8091
-    sim_frame_public_port: int = 8093
 
     period_mode: Mode = Mode.WEEKLY
-    sim_period_mode: Mode = Mode.WEEKLY
     week_start: str = "monday"
     rolling_hours: float = 168
     painting_min_confidence: float = 0.0
 
     live_tick_seconds: float = 30
-    sim_tick_seconds: float = 1
     archive_settle_seconds: float = 8
 
     @field_validator("week_start")

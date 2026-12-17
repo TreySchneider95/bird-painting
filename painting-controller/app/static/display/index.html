@@ -28,7 +28,7 @@
 </style>
 </head>
 <body>
-<div id="stage"><div id="bezel"><canvas id="glass" width="800" height="480"></canvas></div></div>
+<div id="stage"><div id="bezel"><canvas id="glass" width="1600" height="1200"></canvas></div></div>
 <div id="flash"></div>
 <div id="hud">starting…</div>
 <button id="toggle" title="Settings (S)">⚙</button>
@@ -72,7 +72,7 @@
 const PANELS = { "7.3": [800, 480], "13.3": [1600, 1200], "7.5": [1024, 600], "5.7": [600, 448], "4": [640, 400] };
 const IDEAL = [[0,0,0],[255,255,255],[255,255,0],[255,0,0],[0,0,255],[0,255,0]];
 const MUTED = [[28,30,33],[226,222,210],[226,203,52],[170,38,36],[37,74,150],[46,96,58]];
-const DEFAULTS = { channel: "sim", source: "frame.png", palette: "muted", width: 800, height: 480,
+const DEFAULTS = { channel: "live", source: "frame.png", palette: "muted", width: 1600, height: 1200,
                    orientation: "landscape", rotate: true, poll: 10, flash: true };
 
 const params = new URLSearchParams(location.search);
@@ -248,7 +248,7 @@ document.addEventListener("keydown", e => {
 });
 
 (async () => {
-  const channels = await fetch("frames").then(r => r.json()).catch(() => ["live", "sim"]);
+  const channels = await fetch("frames").then(r => r.json()).catch(() => ["live"]);
   panel.elements.channel.innerHTML = channels.map(c => `<option>${c}</option>`).join("");
   if (!channels.includes(cfg.channel)) cfg.channel = channels[0];
   syncForm();

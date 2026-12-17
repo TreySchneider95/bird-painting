@@ -1,4 +1,4 @@
-"""FastAPI app: detector facade, lifecycle loops, management API, display emulator."""
+"""FastAPI app: detector facade, lifecycle loop, archive API, virtual display."""
 
 from __future__ import annotations
 
@@ -12,11 +12,10 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 
 from . import api, display, facade
-from .catalog import Catalog
 from .channels import Channel, ChannelConfig
-from .clock import RealClock, SimClock
+from .clock import RealClock
 from .config import Settings
-from .sources import LiveSource, SimSource
+from .sources import LiveSource
 from .store import Store
 
 log = logging.getLogger("painting-controller")
@@ -29,17 +28,11 @@ def create_app(
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     archive_dir = settings.data_dir / "archives"
     store = Store(settings.data_dir / "controller.db")
-    catalog = Catalog.load(settings.catalog_path)
     http = httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0), transport=transport)
     tz = settings.zone
-    sim_clock = SimClock(store)
 
-    def public(port: int) -> str:
-        return f"http://{settings.public_host}:{port}"
-
-    channels: dict[str, Channel] = {}
-    if settings.live_channel_enabled:
-        channels["live"] = Channel(
+    channels: dict[str, Channel] = {
+        "live": Channel(
             ChannelConfig(
                 name="live",
                 mode=settings.period_mode,
@@ -48,7 +41,7 @@ def create_app(
                 rolling_hours=settings.rolling_hours,
                 min_confidence=settings.painting_min_confidence,
                 frame_url=settings.live_frame_url,
-                frame_public_url=public(settings.live_frame_public_port),
+                frame_public_url=f"http://{settings.public_host}:{settings.live_frame_public_port}",
                 archive_dir=archive_dir,
                 settle_seconds=settings.archive_settle_seconds,
                 tick_seconds=settings.live_tick_seconds,
@@ -58,31 +51,8 @@ def create_app(
             store,
             http,
         )
-    channels["sim"] = Channel(
-        ChannelConfig(
-            name="sim",
-            mode=settings.sim_period_mode,
-            tz=tz,
-            week_start=settings.week_start_index,
-            rolling_hours=settings.rolling_hours,
-            min_confidence=settings.painting_min_confidence,
-            frame_url=settings.sim_frame_url,
-            frame_public_url=public(settings.sim_frame_public_port),
-            archive_dir=archive_dir,
-            settle_seconds=settings.archive_settle_seconds,
-            tick_seconds=settings.sim_tick_seconds,
-        ),
-        sim_clock,
-        SimSource(store, sim_clock, tz),
-        store,
-        http,
-    )
-
-    frames = {
-        name: url
-        for name, url in (("live", settings.live_frame_url), ("sim", settings.sim_frame_url))
-        if url
     }
+    frames = {"live": settings.live_frame_url} if settings.live_frame_url else {}
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -101,11 +71,10 @@ def create_app(
         title="Bird painting controller",
         version="0.1.0",
         lifespan=lifespan,
-        description="Painting lifecycle, archives and simulated detections in front of Fugleramme.",
+        description="Calendar periods and archives in front of Fugleramme.",
     )
     app.state.channels = channels
     app.state.store = store
-    app.state.sim_clock = sim_clock
 
     @app.get("/health")
     async def health():
@@ -115,7 +84,7 @@ def create_app(
     async def index():
         return INDEX
 
-    app.include_router(api.build_router(channels, store, sim_clock, catalog, archive_dir))
+    app.include_router(api.build_router(channels, store, archive_dir))
     app.include_router(display.build_router(frames, http))
     app.include_router(facade.build_router(channels, settings.birdnet_go_url.rstrip("/"), http))
     return app
@@ -128,9 +97,7 @@ INDEX = """<!doctype html><meta charset=utf-8><title>Bird painting</title>
 const h = location.hostname, p = location.port;
 const links = [
   ["BirdNET-Go (detections)", 8090, "/"],
-  ["Painting: live (Fugleramme)", 8091, "/"],
-  ["Painting: simulation (Fugleramme, dev)", 8093, "/"],
-  ["Audio simulator (dev)", 8094, "/"],
+  ["Painting (Fugleramme)", 8091, "/"],
   ["Virtual e-ink display", p, "/display/"],
   ["Controller API docs", p, "/docs"],
 ];

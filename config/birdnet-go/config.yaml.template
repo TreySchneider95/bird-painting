@@ -30,14 +30,9 @@ realtime:
       enabled: true         # clips per detection, retention at upstream defaults
 
   rtsp:
-    streams:
-      # Phase 1A: the bird audio simulator publishes here (compose `dev`
-      # profile). Phase 2+: replace with the remote mic station, e.g.
-      # rtsp://micpi.local:8554/garden (birdnet-go-remote-mic).
-      - name: Simulated garden
-        url: rtsp://mediamtx:8554/birdsim
-        type: rtsp
-        transport: tcp
+    # No stream until the outdoor mic exists. Then add it in Settings -> Audio
+    # (e.g. rtsp://micpi:8554/garden from birdnet-go-remote-mic, transport tcp).
+    streams: []
 
 output:
   sqlite:

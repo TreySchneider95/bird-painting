@@ -8,9 +8,9 @@ import httpx
 import pytest
 
 from app.channels import Channel, ChannelConfig
-from app.clock import SimClock
+from app.clock import RealClock
 from app.periods import Mode
-from app.sources import SimSource
+from app.sources import aggregate
 from app.store import Store
 
 CHICAGO = ZoneInfo("America/Chicago")
@@ -28,6 +28,45 @@ class FakeReal:
 
     def tick(self, **kwargs) -> None:
         self.now += timedelta(**kwargs)
+
+
+class FakeSource:
+    """BirdNET-Go's detections, in memory: feed rows in upstream's shape, read
+    back through the same aggregation the live source uses for partial days."""
+
+    def __init__(self, real: FakeReal):
+        self._real = real
+        self.rows: list[dict] = []
+
+    def add(self, scientific: str, common: str, at: datetime | None = None, confidence: float = 0.9) -> dict:
+        at = (at or self._real()).astimezone(CHICAGO)
+        row = {
+            "id": len(self.rows) + 1,
+            "date": at.strftime("%Y-%m-%d"),
+            "time": at.strftime("%H:%M:%S"),
+            "timestamp": at.isoformat(timespec="seconds"),
+            "scientificName": scientific,
+            "commonName": common,
+            "confidence": confidence,
+            "verified": "unverified",
+        }
+        self.rows.append(row)
+        return row
+
+    def _inside(self, lo: datetime | None, hi: datetime | None) -> list[dict]:
+        out = []
+        for row in self.rows:
+            at = datetime.fromisoformat(row["timestamp"])
+            if (lo is None or at >= lo) and (hi is None or at < hi):
+                out.append(row)
+        return sorted(out, key=lambda r: r["timestamp"], reverse=True)
+
+    async def summary(self, lo, hi):
+        rows = aggregate(self._inside(lo, hi), CHICAGO)
+        return sorted(rows, key=lambda r: (-r["count"], r["scientific_name"]))
+
+    async def recent(self, limit, lo, hi):
+        return self._inside(lo, hi)[:limit]
 
 
 def run(coro):
@@ -70,24 +109,27 @@ def frame_http(frame_calls):
 
 
 @pytest.fixture
-def make_sim(store, real, frame_http, tmp_path):
-    def make(mode: Mode = Mode.WEEKLY, frame_url: str | None = "http://frame") -> tuple[Channel, SimClock]:
-        clock = SimClock(store, real=real)
-        channel = Channel(
+def source(real):
+    return FakeSource(real)
+
+
+@pytest.fixture
+def make_channel(store, real, source, frame_http, tmp_path):
+    def make(mode: Mode = Mode.WEEKLY, frame_url: str | None = "http://frame") -> Channel:
+        return Channel(
             ChannelConfig(
-                name="sim",
+                name="live",
                 mode=mode,
                 tz=CHICAGO,
                 frame_url=frame_url,
                 archive_dir=tmp_path / "archives",
                 settle_seconds=0,
             ),
-            clock,
-            SimSource(store, clock, CHICAGO),
+            RealClock(real),
+            source,
             store,
             frame_http,
             sleep=_no_sleep,
         )
-        return channel, clock
 
     return make

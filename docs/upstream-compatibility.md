@@ -3,8 +3,8 @@
 These findings come from reading the current sources and running the
 published images (BirdNET-Go `20261122`, Fugleramme `1.1.0`). Nothing here is
 assumed from documentation alone. Everything the controller relies on was
-exercised end to end in the local Docker run described in
-[testing.md](testing.md).
+exercised end to end, locally and on BarPi, during Phase 1A (see
+[roadmap.md](roadmap.md)).
 
 ## The upstream projects
 
@@ -21,8 +21,9 @@ exercised end to end in the local Docker run described in
 
 * **Audio input.** A sound card or `realtime.rtsp.streams` (types rtsp, http,
   hls, rtmp, udp). Local files are **not** accepted as a stream, and the old
-  `file analysis` command has been removed. That is why the test rig plays
-  recordings into an RTSP server rather than pointing BirdNET-Go at files.
+  `file analysis` command has been removed. That is why the Phase 1A test rig
+  played recordings into an RTSP server rather than pointing BirdNET-Go at
+  files.
 * **Read API** (`/api/v2`). These endpoints are used:
   * `analytics/species/summary?start_date&end_date&limit`: whole local dates
     only. It returns scientific and common name, count, first and last heard,
@@ -32,9 +33,9 @@ exercised end to end in the local Docker run described in
     the controller).
   * Also `health`, `ping`, `species/*`, `settings/locales`, `auth/login`.
 * **No write API for detections.** Nothing creates detections from outside.
-  This rules out injecting simulated detections without writing to its
-  database directly, which the project brief forbids, so simulated
-  detections live in the controller instead.
+  Simulated detections would have meant writing to its database directly,
+  which the project brief forbids, so during Phase 1A they lived in the
+  controller instead (since removed).
 * **Detection filters.** `threshold` (0.8 here), the range filter (location
   and week of year; 75 species passed at the 41° N test location in December), and the
   false-positive filter. At level 2 (moderate) a species must be detected in
@@ -43,7 +44,6 @@ exercised end to end in the local Docker run described in
   behaviour for a quiet painting.
 * **Sample audio.** The repository's `soundscape.wav` contains Black-capped
   Chickadee, House Finch, Blue Jay, Dark-eyed Junco and American Goldfinch.
-  The test rig pins it to a commit.
 * **Outbound calls by default.** It fetches weather from yr.no hourly (using
   the station location) and bird images from its image provider. Both can be
   turned off in its settings if wanted.
@@ -81,8 +81,8 @@ exercised end to end in the local Docker run described in
 ## Feature compatibility matrix
 
 **Legend.** ✅ native: works as shipped. ⚙️ configuration: an upstream setting
-or environment variable. 🧩 companion: done by `painting-controller` or
-`birdsim` through upstream's documented API. ⬆️ upstream candidate: would
+or environment variable. 🧩 companion: done by `painting-controller` through
+upstream's documented API. ⬆️ upstream candidate: would
 need an upstream change. ❌ not available.
 
 | Requirement | BirdNET-Go | Fugleramme | How it is met here |
@@ -91,18 +91,15 @@ need an upstream change. ❌ not available.
 | Networked outdoor mic | ✅ RTSP streams | – | ⚙️ `realtime.rtsp.streams`; Phase 2 mic via birdnet-go-remote-mic |
 | Local species list for the location and season | ✅ range filter | – | ⚙️ latitude and longitude seeded from `.env` |
 | Paint the detected birds | – | ✅ | Fugleramme |
-| Each bird once, however often it is heard | – | ✅ groups by species | Verified in the fast-week test (step 4) |
-| Empty branch when nothing is heard | – | ✅ `perches/` | Verified at the start of each simulated week |
+| Each bird once, however often it is heard | – | ✅ groups by species | Verified in Phase 1A and the controller's tests |
+| Empty branch when nothing is heard | – | ✅ `perches/` | ⚙️ `PERCH_REGIONS=north-america` (jack pine) |
 | Rolling "last 7 days" painting | – | ✅ lookback 168 h | ⚙️ available; not the default |
 | **Calendar week, Monday 00:00 boundary** | ❌ (date filters only) | ❌ (rolling hours only) | 🧩 controller facade `/live`, lookback 0 (the default) |
 | Daily / monthly / yearly / manual periods | ❌ | ❌ (daily via `-1` only) | 🧩 `PERIOD_MODE` |
 | **Archive each finished week** | ❌ | ❌ | 🧩 controller (species list + `/collage.png`) |
-| Browse past weeks | ❌ | ❌ | 🧩 `GET /api/v1/<channel>/history` (a gallery UI is Phase 3) |
-| **Simulated detections, kept out of the real database** | ❌ no write API | – | 🧩 controller `sim` channel and its own SQLite |
-| **Simulated clock, host clock untouched** | ❌ | ❌ | 🧩 controller `SimClock` and rebasing |
-| Feed real recorded birdsong to the detector | ⚙️ RTSP stream | – | 🧩 `birdsim` → mediamtx → BirdNET-Go |
-| Verify that a recording was heard | ✅ `detections/recent` | – | 🧩 `birdsim` verifier, `bp audio play --wait` |
-| 6-colour image for a Spectra 6 panel | – | ✅ `/frame.png` | Used as is |
+| Browse past weeks | ❌ | ❌ | 🧩 `GET /api/v1/live/history` (a gallery UI is Phase 3) |
+| 6-colour image for a Spectra 6 panel | – | ✅ `/frame.png` | Used as is, 1600 × 1200 for the 13.3" panel |
+| Pi Zero panel client | – | ✅ `examples/inky` (Inky Impression, `inky.auto`) | Used as is (Phase 4) |
 | Raw panel buffer for ESP32 frames | – | ✅ `/frame.e6` | Used as is (Phase 4) |
 | Refresh only when the painting changed | – | ✅ ETag / `/state` | Used as is, by the virtual display too |
 | Keep the last image during an outage | – | ✅ | Plus `localStorage` in the virtual display |
@@ -110,7 +107,7 @@ need an upstream change. ❌ not available.
 | Species without artwork | – | ✅ omitted gracefully | Counted and archived by the controller |
 | **Stable bird placement across the week** | – | ❌ repacks on change | ⬆️ upstream candidate (below) |
 | Birds sharing one branch | – | ❌ plates collage once birds arrive | Decided against (17 Dec 2026): Fugleramme's collage is the look. Mock-up in [`mockups/branch/`](../mockups/branch/README.md) |
-| Health checks | ✅ | ✅ | ⚙️ plus controller and birdsim checks in Compose |
+| Health checks | ✅ | ✅ | ⚙️ plus the controller's check in Compose |
 | Pinned versions, upgrade and rollback | ✅ date tags | ✅ semver tags | ⚙️ `.env` tags; `deploy.sh upgrade` and `rollback` |
 
 ## What was deliberately *not* built
@@ -122,7 +119,7 @@ need an upstream change. ❌ not available.
   panel would show. A shared-branch scene (every bird on one branch) was
   mocked up and set aside: each cut-out carries its own perch, so it would
   need per-species art work, and the collage already tells the week's story.
-* **No writes to BirdNET-Go's database.** Simulated data has its own store.
+* **No writes to BirdNET-Go's database.** The controller only reads it.
 * **No separate e-ink protocol.** `/frame.png` and `/frame.e6` with ETags
   already are one.
 

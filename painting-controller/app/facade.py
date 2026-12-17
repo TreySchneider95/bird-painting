@@ -61,27 +61,6 @@ def _intersect(
     return lo, hi
 
 
-SUMMARY_STAMPS = ("first_heard", "last_heard")
-FEED_STAMPS = ("timestamp", "beginTime", "endTime")
-
-
-def rebase(row: dict, offset: timedelta, tz, stamps: tuple[str, ...]) -> dict:
-    """Shift a row's stamps from source time to presented (real) time.
-
-    Live channels have offset 0 and pass through untouched. A simulated
-    detection 3 simulated days old is presented as 3 real days old."""
-    if not offset:
-        return row
-    row = dict(row)
-    for key in stamps:
-        if row.get(key):
-            row[key] = (datetime.fromisoformat(row[key]) - offset).astimezone(tz).isoformat(timespec="seconds")
-    if "timestamp" in stamps and row.get("timestamp"):
-        at = datetime.fromisoformat(row["timestamp"])
-        row["date"], row["time"] = at.strftime("%Y-%m-%d"), at.strftime("%H:%M:%S")
-    return row
-
-
 def build_router(channels: dict[str, Channel], birdnet_url: str, http: httpx.AsyncClient) -> APIRouter:
     router = APIRouter()
 
@@ -94,13 +73,11 @@ def build_router(channels: dict[str, Channel], birdnet_url: str, http: httpx.Asy
     def requested_window(
         channel: Channel, start_date: str | None, end_date: str | None
     ) -> tuple[datetime | None, datetime | None]:
-        """The request's dates are in *presented* (real) local time; turn them
-        into source-time instants. Live: offset 0. Sim: the clock's lead."""
+        """The request's local dates as instants."""
         tz = channel.config.tz
-        offset = channel.clock.offset()
         start, end = _date(start_date), _date(end_date)
-        req_lo = local_midnight(start, tz) + offset if start else None
-        req_hi = local_midnight(end + timedelta(days=1), tz) + offset if end else None
+        req_lo = local_midnight(start, tz) if start else None
+        req_hi = local_midnight(end + timedelta(days=1), tz) if end else None
         return req_lo, req_hi
 
     @router.get("/{name}/api/v2/health")
@@ -128,9 +105,7 @@ def build_router(channels: dict[str, Channel], birdnet_url: str, http: httpx.Asy
             rows = await channel.species(lo, hi)
         except Unavailable as error:
             return JSONResponse({"error": str(error)}, status_code=502)
-        rows = rows[:limit] if limit > 0 else rows
-        offset, tz = channel.clock.offset(), channel.config.tz
-        return [rebase(row, offset, tz, SUMMARY_STAMPS) for row in rows]
+        return rows[:limit] if limit > 0 else rows
 
     @router.get("/{name}/api/v2/detections/recent")
     async def recent(name: str, limit: int = 10):
@@ -141,9 +116,7 @@ def build_router(channels: dict[str, Channel], birdnet_url: str, http: httpx.Asy
             rows = await channel.source.recent(limit, lo, hi)
         except Unavailable as error:
             return JSONResponse({"error": str(error)}, status_code=502)
-        offset, tz = channel.clock.offset(), channel.config.tz
-        rows = [row for row in rows if channel.keep_feed_row(row)][:limit]
-        return [rebase(row, offset, tz, FEED_STAMPS) for row in rows]
+        return [row for row in rows if channel.keep_feed_row(row)][:limit]
 
     @router.api_route("/{name}/api/v2/{path:path}", methods=["GET", "HEAD", "POST"])
     async def passthrough(name: str, path: str, request: Request):

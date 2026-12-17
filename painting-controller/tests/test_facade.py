@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import gzip
 import json
-from datetime import UTC, datetime, timedelta
-from pathlib import Path
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -16,8 +15,6 @@ from app.config import Settings
 from app.main import create_app
 
 from .conftest import PNG, FakeReal
-
-CATALOG = Path(__file__).parents[2] / "catalog" / "species.json"
 
 
 class FakeBirdNET:
@@ -88,18 +85,12 @@ def real():
 def client(tmp_path, birdnet, real):
     settings = Settings(
         data_dir=tmp_path,
-        catalog_path=CATALOG,
         birdnet_go_url="http://bng",
-        live_channel_enabled=True,
         live_frame_url="http://frame",
-        sim_frame_url="http://frame",
         archive_settle_seconds=0,
     )
     app = create_app(settings, transport=httpx.MockTransport(birdnet))
     app.state.channels["live"].clock = RealClock(real)
-    sim = app.state.channels["sim"]
-    sim.clock._real = real
-    sim.source._clock._real = real
     return TestClient(app)  # no `with`: the background lifecycle loops stay off
 
 
@@ -123,8 +114,7 @@ def test_recent_drops_rows_from_before_the_week(client):
 
 
 def test_min_confidence_filter(tmp_path, birdnet, real):
-    settings = Settings(data_dir=tmp_path, catalog_path=CATALOG, birdnet_go_url="http://bng",
-                        live_channel_enabled=True, painting_min_confidence=0.7)
+    settings = Settings(data_dir=tmp_path, birdnet_go_url="http://bng", painting_min_confidence=0.7)
     app = create_app(settings, transport=httpx.MockTransport(birdnet))
     app.state.channels["live"].clock = RealClock(real)
     rows = TestClient(app).get("/live/api/v2/analytics/species/summary").json()
@@ -167,64 +157,6 @@ def test_login_callback_stays_inside_the_channel(client):
 
 def test_unknown_channel(client):
     assert client.get("/nope/api/v2/ping").status_code == 404
-
-
-def test_sim_detections_reach_the_sim_facade_only(client, real):
-    added = client.post("/api/v1/sim/detections", json={"species": "cardinal"}).json()
-    assert added["new_to_painting"] is True
-    assert added["species"]["scientific"] == "Cardinalis cardinalis"
-    sim_rows = client.get("/sim/api/v2/analytics/species/summary").json()
-    assert [r["scientific_name"] for r in sim_rows] == ["Cardinalis cardinalis"]
-    again = client.post("/api/v1/sim/detections", json={"species": "Northern Cardinal"}).json()
-    assert again["new_to_painting"] is False
-    assert client.get("/sim/api/v2/analytics/species/summary").json()[0]["count"] == 2
-
-
-def test_sim_stamps_are_rebased_onto_real_time(client, real):
-    client.post("/api/v1/sim/clock", json={"advance": "2d"})
-    client.post("/api/v1/sim/detections", json={"species": "robin", "at": "-3h"})
-    row = client.get("/sim/api/v2/detections/recent?limit=1").json()[0]
-    shown = datetime.fromisoformat(row["timestamp"])
-    assert shown == real.now - timedelta(hours=3)  # 3 h before *real* now, not sim now
-    assert (row["date"], row["time"]) == (shown.strftime("%Y-%m-%d"), shown.strftime("%H:%M:%S"))
-    summary = client.get("/sim/api/v2/analytics/species/summary").json()[0]
-    assert datetime.fromisoformat(summary["first_heard"]) == real.now - timedelta(hours=3)
-
-
-def test_the_controller_api_and_archives_keep_simulated_time(client, real):
-    client.post("/api/v1/sim/clock", json={"advance": "2d"})
-    client.post("/api/v1/sim/detections", json={"species": "robin", "at": "-3h"})
-    sim_now = datetime.fromisoformat(client.get("/api/v1/sim/clock").json()["now"])
-    entry = client.get("/api/v1/sim/painting").json()["species"][0]
-    assert datetime.fromisoformat(entry["first_heard"]) == sim_now.replace(microsecond=0) - timedelta(hours=3)
-
-
-def test_unknown_species_is_refused(client):
-    assert client.post("/api/v1/sim/detections", json={"species": "dragon"}).status_code == 422
-    ok = client.post("/api/v1/sim/detections", json={"species": "Zonotrichia querula"}).json()
-    assert ok["has_artwork"] is False
-
-
-def test_fast_week_via_the_api(client, real):
-    client.post("/api/v1/sim/clock", json={"preset": "fast-week"})
-    client.post("/api/v1/sim/detections", json={"species": "cardinal"})
-    client.post("/api/v1/sim/clock", json={"to_next_boundary": True})
-    sim = client.app.state.channels["sim"]
-    import asyncio
-
-    archive = asyncio.run(sim.tick())
-    assert archive and [s["common"] for s in archive.species] == ["Northern Cardinal"]
-    history = client.get("/api/v1/sim/history").json()
-    assert history[0]["label"] == "Week of Mon 14 Dec 2026"
-    assert client.get("/api/v1/sim/painting").json()["species"] == []
-
-
-def test_reset_all_wipes_only_the_simulation(client):
-    client.post("/api/v1/sim/detections", json={"species": "cardinal"})
-    client.post("/api/v1/sim/reset")
-    assert client.post("/api/v1/sim/reset-all").json()["species"] == []
-    assert client.get("/api/v1/sim/detections").json() == []
-    assert client.get("/api/v1/sim/history").json() == []
 
 
 def test_display_proxy_is_conditional(client):

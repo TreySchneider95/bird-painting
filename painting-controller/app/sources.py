@@ -1,6 +1,6 @@
 """Where a channel's detections come from, already windowed to a period.
 
-Both sources answer in BirdNET-Go's own `/api/v2` response shapes (the slice
+A source answers in BirdNET-Go's own `/api/v2` response shapes (the slice
 Fugleramme reads), so the facade can hand rows straight to Fugleramme:
 
   summary rows  {scientific_name, common_name, count, first_heard, last_heard,
@@ -18,9 +18,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from .clock import SimClock
 from .periods import ceil_midnight, floor_midnight, local_date
-from .store import Store
 
 FEED_MAX = 1000  # BirdNET-Go caps /detections/recent at 1000 rows
 API = "/api/v2"
@@ -185,72 +183,3 @@ class LiveSource:
             and (lo is None or at >= lo)
             and (hi is None or at < hi)
         ]
-
-
-class SimSource:
-    """Simulated detections from the controller's own store.
-
-    Stored and reported in simulated time. The facade rebases rows onto real
-    time on their way to Fugleramme (see facade.rebase), which judges "new"
-    and "recent" against its own wall clock; the controller's own API and the
-    archives keep simulated time, so they agree with the period labels.
-    """
-
-    def __init__(self, store: Store, clock: SimClock, tz: ZoneInfo):
-        self._store = store
-        self._clock = clock
-        self._tz = tz
-
-    def _local(self, at: datetime) -> datetime:
-        return at.astimezone(self._tz)
-
-    def _capped(self, hi: datetime | None) -> datetime:
-        """Nothing from the simulated future; a detection stamped exactly now counts."""
-        now = self._clock.now() + timedelta(milliseconds=1)
-        return now if hi is None or hi > now else hi
-
-    async def summary(self, lo: datetime | None, hi: datetime | None) -> list[dict[str, Any]]:
-        rows = self._store.sim_detections(lo, self._capped(hi))
-        groups: dict[str, list] = {}
-        for row in rows:
-            groups.setdefault(row.scientific, []).append(row)
-        out = []
-        for name, group in groups.items():
-            confidences = [r.confidence for r in group]
-            out.append(
-                {
-                    "scientific_name": name,
-                    "common_name": group[0].common,
-                    "count": len(group),
-                    "first_heard": self._local(min(r.at for r in group)).isoformat(timespec="seconds"),
-                    "last_heard": self._local(max(r.at for r in group)).isoformat(timespec="seconds"),
-                    "avg_confidence": round(sum(confidences) / len(confidences), 4),
-                    "max_confidence": max(confidences),
-                }
-            )
-        return sorted(out, key=lambda r: (-r["count"], r["scientific_name"]))
-
-    async def recent(
-        self, limit: int, lo: datetime | None, hi: datetime | None
-    ) -> list[dict[str, Any]]:
-        out = []
-        for row in self._store.sim_detections(lo, self._capped(hi), limit=limit):
-            at = self._local(row.at)
-            out.append(
-                {
-                    "id": row.id,
-                    "date": at.strftime("%Y-%m-%d"),
-                    "time": at.strftime("%H:%M:%S"),
-                    "timestamp": at.isoformat(timespec="seconds"),
-                    "beginTime": at.isoformat(timespec="seconds"),
-                    "endTime": (at + timedelta(seconds=3)).isoformat(timespec="seconds"),
-                    "speciesCode": "",
-                    "scientificName": row.scientific,
-                    "commonName": row.common,
-                    "confidence": row.confidence,
-                    "verified": "unverified",
-                    "locked": False,
-                    "source": "simulation",
-                }
-            )
-        return out

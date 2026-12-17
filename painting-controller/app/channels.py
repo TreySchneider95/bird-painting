@@ -1,8 +1,7 @@
 """A channel = a detection source + a clock + a painting lifecycle.
 
-`live` reads BirdNET-Go on real time; `sim` reads simulated detections on the
-simulated clock. Both run exactly the same lifecycle code, so the simulation
-exercises what the real painting will do.
+The one channel, `live`, reads BirdNET-Go on real time. (Tests run the same
+lifecycle with an in-memory source and a controllable clock.)
 
 Lifecycle: the current period is persisted. When the clock passes its end, the
 finished painting is archived (Fugleramme's rendered image + the species list

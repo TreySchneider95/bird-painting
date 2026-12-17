@@ -3,7 +3,7 @@
 #
 #   ./deploy.sh preflight         check the host: arch, docker, free ports, RAM, disk
 #   ./deploy.sh init              create .env and ./data, seed BirdNET-Go's config (once)
-#   ./deploy.sh up [--dev]        start (with --dev: the Phase 1A test rig too)
+#   ./deploy.sh up                start (or apply changes), then wait for health checks
 #   ./deploy.sh down              stop this project's containers (nothing else)
 #   ./deploy.sh status | logs [service]
 #   ./deploy.sh backup            consistent snapshot of ./data and .env into ./backups
@@ -15,7 +15,7 @@ cd "$(dirname "$0")"
 
 PROJECT=bird-painting
 COMPOSE=(docker compose -p "$PROJECT")
-PORT_VARS=(BIRDNET_GO_PORT FUGLERAMME_PORT CONTROLLER_PORT FUGLERAMME_SIM_PORT BIRDSIM_PORT RTSP_PORT)
+PORT_VARS=(BIRDNET_GO_PORT FUGLERAMME_PORT CONTROLLER_PORT)
 
 say()  { printf '\033[1m%s\033[0m\n' "$*"; }
 ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
@@ -27,8 +27,6 @@ env_value() {  # value of KEY in .env, else in .env.example
   [[ -f $file ]] || file=.env.example
   sed -n "s/^${key}=//p" "$file" | tail -1
 }
-
-dev_flag() { [[ ${1:-} == --dev ]] && echo "--profile dev" || true; }
 
 preflight() {
   say "Preflight"
@@ -67,8 +65,7 @@ init() {
   # shellcheck disable=SC1091
   set -a; source .env; set +a
   [[ -n ${BIRDNET_LATITUDE:-} && -n ${BIRDNET_LONGITUDE:-} ]] || die "set BIRDNET_LATITUDE and BIRDNET_LONGITUDE in .env first"
-  mkdir -p data/birdnet-go/config data/birdnet-go/data data/fugleramme data/fugleramme-sim \
-           data/painting-controller data/birdsim backups
+  mkdir -p data/birdnet-go/config data/birdnet-go/data data/fugleramme data/painting-controller backups
   local cfg=data/birdnet-go/config/config.yaml
   if [[ -f $cfg ]]; then
     ok "BirdNET-Go config exists; leaving it alone (change settings in its web UI)"
@@ -95,19 +92,14 @@ up() {
   [[ -f .env ]] || die "run ./deploy.sh init first"
   [[ -f data/birdnet-go/config/config.yaml ]] || die "run ./deploy.sh init first"
   say "Starting"
-  # shellcheck disable=SC2046
-  "${COMPOSE[@]}" $(dev_flag "${1:-}") up -d --build --remove-orphans
+  "${COMPOSE[@]}" up -d --build --remove-orphans
   wait_healthy 240 || true
   local host; host=$(env_value PUBLIC_HOST)
   echo
   echo "  BirdNET-Go           http://$host:$(env_value BIRDNET_GO_PORT)"
   echo "  Painting (live)      http://$host:$(env_value FUGLERAMME_PORT)"
   echo "  Controller           http://$host:$(env_value CONTROLLER_PORT)"
-  if [[ ${1:-} == --dev ]]; then
-    echo "  Painting (simulated) http://$host:$(env_value FUGLERAMME_SIM_PORT)"
-    echo "  Audio simulator      http://$host:$(env_value BIRDSIM_PORT)"
-    echo "  Virtual e-ink        http://$host:$(env_value CONTROLLER_PORT)/display/"
-  fi
+  echo "  Virtual e-ink        http://$host:$(env_value CONTROLLER_PORT)/display/"
 }
 
 backup() {
@@ -118,7 +110,7 @@ backup() {
   local running; running=$("${COMPOSE[@]}" ps --status running --services 2>/dev/null || true)
   # Stop the writers briefly so the SQLite files are consistent.
   if [[ -n $running ]]; then "${COMPOSE[@]}" stop birdnet-go painting-controller >/dev/null 2>&1 || true; fi
-  tar -czf "$dir/data.tgz" --exclude=data/birdsim data
+  tar -czf "$dir/data.tgz" data
   if [[ -n $running ]]; then
     "${COMPOSE[@]}" start birdnet-go painting-controller >/dev/null 2>&1 || true
     wait_healthy 180 >/dev/null || warn "services not healthy yet after the backup (see ./deploy.sh status)"
@@ -130,11 +122,10 @@ backup() {
 }
 
 upgrade() {
-  say "Upgrade to: BirdNET-Go $(env_value BIRDNET_GO_TAG), Fugleramme $(env_value FUGLERAMME_TAG), MediaMTX $(env_value MEDIAMTX_TAG)"
+  say "Upgrade to: BirdNET-Go $(env_value BIRDNET_GO_TAG), Fugleramme $(env_value FUGLERAMME_TAG)"
   local name; name=$(backup "pre-upgrade-$(date +%Y%m%d-%H%M%S)" | tail -1)
-  "${COMPOSE[@]}" --profile dev pull --ignore-buildable
-  local dev=; [[ -n $("${COMPOSE[@]}" ps -q birdsim 2>/dev/null) ]] && dev=--dev
-  up "$dev"
+  "${COMPOSE[@]}" pull --ignore-buildable
+  up
   ok "if something is wrong: ./deploy.sh rollback $name"
 }
 
@@ -145,28 +136,25 @@ rollback() {
   say "Rollback to $name"
   read -r -p "  This replaces ./data and .env with the backup's. Continue? [y/N] " answer
   [[ $answer == [yY] ]] || die "aborted"
-  local dev=; [[ -n $("${COMPOSE[@]}" ps -q birdsim 2>/dev/null) ]] && dev=--dev
-  "${COMPOSE[@]}" --profile dev down
+  "${COMPOSE[@]}" down
   local kept; kept="data.before-rollback-$(date +%Y%m%d-%H%M%S)"
   mv data "$kept"
   tar -xzf "$dir/data.tgz"
-  # Downloaded test recordings are not in backups; carry them over.
-  [[ -d $kept/birdsim ]] && mv "$kept/birdsim" data/birdsim
   cp "$dir/env" .env
   ok "restored (the replaced data is kept in $kept)"
-  up "$dev"
+  up
 }
 
 case ${1:-help} in
   preflight) preflight ;;
   init)      init ;;
-  up)        shift; up "${1:-}" ;;
-  down)      "${COMPOSE[@]}" --profile dev down ;;
-  status)    "${COMPOSE[@]}" --profile dev ps ;;
-  logs)      shift; "${COMPOSE[@]}" --profile dev logs -f --tail 100 "$@" ;;
+  up)        up ;;
+  down)      "${COMPOSE[@]}" down ;;
+  status)    "${COMPOSE[@]}" ps ;;
+  logs)      shift; "${COMPOSE[@]}" logs -f --tail 100 "$@" ;;
   backup)    shift; backup "${1:-}" ;;
   upgrade)   upgrade ;;
   rollback)  shift; rollback "${1:-}" ;;
   metrics)   shift; exec scripts/monitor.sh "$@" ;;
-  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

@@ -8,7 +8,7 @@ empty branch.
 
 Both upstream applications run **unmodified, from their published images**.
 The extra behaviour lives in one small companion service, the
-**painting-controller**. It also isolates the simulated test data.
+**painting-controller**.
 
 ## The pieces
 
@@ -19,51 +19,39 @@ flowchart LR
     bng["birdnet-go :8090<br/>(upstream, unmodified)"]
     fr["fugleramme :8091<br/>(upstream, unmodified)"]
     pc["painting-controller :8092<br/>(this repo)"]
-    subgraph dev["profile: dev (Phase 1A test rig)"]
-      mtx["mediamtx :8554<br/>(RTSP server)"]
-      bs["birdsim :8094<br/>(real recordings → RTSP)"]
-      frs["fugleramme-sim :8093<br/>(second, isolated instance)"]
-    end
   end
   mic(["outdoor mic<br/>(Phase 2)"]) -. RTSP .-> bng
-  bs -- Opus over RTSP --> mtx -- RTSP --> bng
   bng -- "/api/v2" --> pc
   pc -- "/live/api/v2 (this week)" --> fr
-  pc -- "/sim/api/v2" --> frs
-  fr -- "frame.png / collage.png" --> pc
-  frs -- "frame.png / collage.png" --> pc
+  fr -- "collage.png (archive)" --> pc
   pc -- "/display/" --> mac(["Mac browser<br/>virtual e-ink frame"])
-  fr -- "/frame.png (ETag)" --> frame(["Pi Zero + e-ink panel<br/>(Phase 4)"])
+  fr -- "/frame.png (ETag)" --> frame(["Pi Zero + 13.3&quot; e-ink panel<br/>(Phase 4)"])
 ```
 
 | Service | Image | Port | Why it exists |
 |---|---|---|---|
 | `birdnet-go` | `ghcr.io/tphakala/birdnet-go` (pinned tag) | 8090 | Listens and identifies. Owns the real detection database. |
 | `fugleramme` | `ghcr.io/arnegiacomo/fugleramme` (pinned tag) | 8091 | Paints the birds BirdNET-Go reports. Already serves e-ink-ready frames (`/frame.png`, `/frame.e6`). |
-| `painting-controller` | built from `painting-controller/` | 8092 | Calendar periods, weekly archives, simulated detections and clock, virtual display. Neither upstream does these (see [upstream-compatibility.md](upstream-compatibility.md)). |
-| `mediamtx` *(dev)* | `bluenviron/mediamtx` (pinned tag) | 8554 | RTSP server, so simulated audio enters BirdNET-Go the same way a networked mic will. |
-| `birdsim` *(dev)* | built from `birdsim/` | 8094 | Plays licensed recordings of real birdsong into that RTSP stream and checks whether BirdNET-Go heard them. |
-| `fugleramme-sim` *(dev)* | same Fugleramme image | 8093 | A second, separate Fugleramme that paints only simulated detections, so test birds never reach the real painting. |
+| `painting-controller` | built from `painting-controller/` | 8092 | Calendar periods, weekly archives, virtual display. Neither upstream does these (see [upstream-compatibility.md](upstream-compatibility.md)). |
 
-Everything except the dev profile is what runs day to day. The dev profile is
-the Phase 1A test rig. Start it with `./deploy.sh up --dev`, and stop it again
-with a plain `./deploy.sh up`, which removes orphans.
+The Phase 1A test rig (an RTSP server, a birdsong player and a simulated
+clock with its own Fugleramme) proved the whole chain on BarPi and was then
+removed. It is in the Git history (commit `3752f94`) if it is ever needed
+again.
 
 ## How the controller extends Fugleramme without a fork
 
 Fugleramme reads BirdNET-Go only through BirdNET-Go's HTTP API (`/api/v2`).
 Its detector address may include a path: it calls
 `<detector>/api/v2/analytics/species/summary` and `<detector>/api/v2/detections/recent`.
-So the controller serves the same API shape under a path prefix per
-**channel**:
+So the controller serves the same API shape under a path prefix:
 
 ```
 http://painting-controller:8080/live/api/v2/...   real detections, clipped to the current period
-http://painting-controller:8080/sim/api/v2/...    simulated detections, simulated clock
 ```
 
-* `analytics/species/summary` and `detections/recent` are answered from the
-  channel's source and clipped to the channel's **current painting period**.
+* `analytics/species/summary` and `detections/recent` are answered from
+  BirdNET-Go and clipped to the **current painting period**.
   Fugleramme points at the facade with lookback **0 (all time)**, so the
   period alone decides what is painted.
 * `health` and `ping` are answered locally.
@@ -81,7 +69,7 @@ independently.
 | `weekly` (default) | one calendar week | `WEEK_START` 00:00 local (default Monday) |
 | `daily` / `monthly` / `yearly` | one calendar day / month / year | local midnight at the start |
 | `all_time` | everything since the first period opened | none |
-| `manual` | from one manual reset to the next | `POST /api/v1/<channel>/reset` |
+| `manual` | from one manual reset to the next | `POST /api/v1/live/reset` |
 | `rolling` | the last `ROLLING_HOURS` | none (a sliding window like Fugleramme's own) |
 
 Boundaries are computed from local **dates** in `TZ` (America/Chicago), so
@@ -95,16 +83,15 @@ gives an empty branch until Monday, then the normal weekly cycle continues.
 
 ## The weekly lifecycle
 
-Each channel runs a loop. The live channel ticks every 30 s; the sim channel
-ticks every second because its clock can run fast. When the channel's clock
-passes the period's end:
+The controller runs a loop that ticks every 30 s. When the clock passes the
+period's end:
 
 1. **Settle**: wait 8 s so detections at the boundary are in BirdNET-Go's
    database and Fugleramme's last refresh has happened.
 2. **Capture**: record the period's species list (with counts and first and
    last heard), and fetch Fugleramme's full-colour `/collage.png` as the
    archive image, along with its SHA-256.
-3. **Store**: write the archive (`data/painting-controller/archives/<channel>/<date>_<mode>_<id>.png`
+3. **Store**: write the archive (`data/painting-controller/archives/live/<date>_<mode>_<id>.png`
    plus a row in the controller's SQLite).
 4. **Open** the period that contains *now*. Fugleramme's next poll sees an
    empty window and draws its empty branch.
@@ -122,33 +109,13 @@ Failure behaviour:
   once and the period containing now is opened; the weeks in between, when
   nothing ran, are skipped with a warning.
 
-Archives are listed at `GET /api/v1/<channel>/history`, and each image is
-served with an ETag at `/api/v1/<channel>/history/<id>/image`.
-
-## Simulated detections and the simulated clock
-
-The `sim` channel never touches BirdNET-Go's database or the host clock.
-
-* **Detections** are rows in the controller's own SQLite
-  (`data/painting-controller/controller.db`, table `sim_detections`), added
-  through `POST /api/v1/sim/detections` or `bp sim add`.
-* **The clock** is `anchor_sim + (real_now − anchor_real) × speed`, persisted in
-  the same database. It can be set, advanced (forward only), sped up (up to
-  ×1,000,000) or reset. Changing speed re-anchors it, so simulated time never
-  jumps. `fast-week` runs a week in 5 minutes.
-* **Rebasing.** Fugleramme judges "new" and "recent" against its own wall
-  clock, so as rows go out through `/sim/api/v2` their timestamps are shifted
-  by the clock's lead. A detection three simulated hours old is presented as
-  three real hours old. The controller's own API and archives keep
-  **simulated** time, so they agree with period labels such as
-  "Week of Mon 21 Dec 2026".
-* **A separate painter.** `fugleramme-sim` has its own `/data` and reads only
-  `/sim`. Wiping the simulation (`bp sim wipe`) deletes simulated detections,
-  sim archives and the sim clock, and nothing else.
+Archives are listed at `GET /api/v1/live/history`, and each image is
+served with an ETag at `/api/v1/live/history/<id>/image`.
 
 ## The virtual e-ink display
 
-`http://<host>:8092/display/` lets a browser (the Mac) stand in for the frame:
+`http://<host>:8092/display/` lets a browser (the Mac) stand in for the frame
+until the Pi Zero exists. It defaults to the 13.3" panel (1600 × 1200):
 
 * It polls Fugleramme's panel image `/frame.png` (6-colour, panel-native,
   already dithered) or the full-colour `/collage.png`, through the controller,
@@ -160,8 +127,7 @@ The `sim` channel never touches BirdNET-Go's database or the host clock.
 * The last good image is kept in `localStorage`, so the display survives
   outages and reloads, just as a real frame holds its last image.
 
-Keys: **F** fullscreen, **S** settings. `?channel=sim` or `?channel=live`
-picks the painting.
+Keys: **F** fullscreen, **S** settings.
 
 ## Calendar weeks (the default) and the rolling alternative
 
@@ -171,7 +137,7 @@ week begins. Fugleramme reads the controller's `/live` facade with lookback
 **All time** (`0`), so the controller's period alone decides what is painted.
 The defaults in `.env.example` and `docker-compose.yml` set this up:
 
-* `LIVE_CHANNEL_ENABLED=true`, `PERIOD_MODE=weekly`, `WEEK_START=monday`
+* `PERIOD_MODE=weekly`, `WEEK_START=monday`
 * `FUGLERAMME_DETECTOR_URL=http://painting-controller:8080/live`,
   `FUGLERAMME_LOOKBACK_HOURS=0`, collage mode
 * `PERCH_REGIONS=north-america`: an empty week starts on Fugleramme's jack
@@ -206,8 +172,7 @@ either way, because the controller never writes to BirdNET-Go's database.
   (the panel keeps showing its last frame). Compose restarts it, and
   Fugleramme starts only once the controller reports healthy.
 * **Species without artwork are left out.** Fugleramme paints only species
-  it has a plate for. Harris's Sparrow is in the catalog to exercise this.
-  The controller still counts and archives such species.
+  it has a plate for. The controller still counts and archives such species.
 * **The archive image is the full-colour collage** at the moment of the
   boundary, not the 6-colour panel frame. The panel frame can be regenerated
   from it; the reverse is not possible.

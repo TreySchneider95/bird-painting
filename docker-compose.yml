@@ -1,7 +1,6 @@
 # Living Bird Painting on BarPi.
 #
 #   ./deploy.sh up          birdnet-go, fugleramme, painting-controller
-#   ./deploy.sh up --dev    + mediamtx, birdsim, fugleramme-sim (Phase 1A test rig)
 #
 # Upstream images are pinned by tag in .env (see docs/deployment.md "Upgrades").
 # All state lives under ./data (git-ignored); see docs/deployment.md "Backups".
@@ -61,7 +60,7 @@ services:
       FUGLERAMME_PERCH_REGIONS: ${PERCH_REGIONS:-north-america}   # the empty week's branch
       FUGLERAMME_PRIMARY_LANGUAGE: en
       FUGLERAMME_EXTERNAL_PANEL: "true"            # serves /frame.png and /frame.e6
-      FUGLERAMME_EXTERNAL_PANEL_SIZE: ${PANEL_SIZE:-7.3}
+      FUGLERAMME_EXTERNAL_PANEL_SIZE: ${PANEL_SIZE:-13.3}
       FUGLERAMME_ADMIN_PASSWORD: ${FUGLERAMME_ADMIN_PASSWORD:-}
       FUGLERAMME_REQUIRE_SIGN_IN: ${FUGLERAMME_REQUIRE_SIGN_IN:-false}
     volumes:
@@ -78,7 +77,7 @@ services:
     logging: *logging
     # Healthcheck: built into the image (GET /health).
 
-  # --- Ours: painting lifecycle, archives, simulated detections ----------------
+  # --- Ours: calendar weeks and weekly archives ---------------------------------
   painting-controller:
     build: ./painting-controller
     image: bird-painting/painting-controller:local
@@ -87,20 +86,15 @@ services:
     environment:
       TZ: ${TZ:-America/Chicago}
       BIRDNET_GO_URL: http://birdnet-go:8080
-      LIVE_CHANNEL_ENABLED: ${LIVE_CHANNEL_ENABLED:-true}
       LIVE_FRAME_URL: http://fugleramme:8080
-      SIM_FRAME_URL: http://fugleramme-sim:8080
       PERIOD_MODE: ${PERIOD_MODE:-weekly}
-      SIM_PERIOD_MODE: ${SIM_PERIOD_MODE:-weekly}
       WEEK_START: ${WEEK_START:-monday}
       ROLLING_HOURS: ${ROLLING_HOURS:-168}
       PAINTING_MIN_CONFIDENCE: ${PAINTING_MIN_CONFIDENCE:-0}
       PUBLIC_HOST: ${PUBLIC_HOST:-barpi}
       LIVE_FRAME_PUBLIC_PORT: ${FUGLERAMME_PORT:-8091}
-      SIM_FRAME_PUBLIC_PORT: ${FUGLERAMME_SIM_PORT:-8093}
     volumes:
       - ./data/painting-controller:/data
-      - ./catalog:/catalog:ro
     ports:
       - "${CONTROLLER_PORT:-8092}:8080"
     cpus: 0.5
@@ -112,72 +106,3 @@ services:
       timeout: 5s
       start_period: 10s
       retries: 3
-
-  # --- Phase 1A test rig (profile: dev) -----------------------------------------
-  # RTSP server between the audio simulator and BirdNET-Go: the same protocol
-  # the remote mic station will speak.
-  mediamtx:
-    profiles: ["dev"]
-    image: bluenviron/mediamtx:${MEDIAMTX_TAG:-1.22.1}
-    restart: unless-stopped
-    volumes:
-      - ./config/mediamtx/mediamtx.yml:/mediamtx.yml:ro
-    ports:
-      - "${RTSP_PORT:-8554}:8554"   # only so a Mac can publish with ffmpeg
-    cpus: 0.25
-    mem_limit: 128m
-    logging: *logging
-    # No healthcheck: the image is distroless (nothing to run a probe with).
-
-  # Plays real birdsong recordings into the RTSP stream on demand.
-  birdsim:
-    profiles: ["dev"]
-    build: ./birdsim
-    image: bird-painting/birdsim:local
-    restart: unless-stopped
-    user: "${PUID:-1000}:${PGID:-1000}"
-    environment:
-      TZ: ${TZ:-America/Chicago}
-      RTSP_URL: rtsp://mediamtx:8554/birdsim
-      BIRDNET_GO_URL: http://birdnet-go:8080
-      XENO_CANTO_API_KEY: ${XENO_CANTO_API_KEY:-}
-    volumes:
-      - ./data/birdsim:/data   # downloaded recordings + attribution
-      - ./catalog:/catalog:ro
-    ports:
-      - "${BIRDSIM_PORT:-8094}:8080"
-    depends_on:
-      - mediamtx
-    cpus: 0.5
-    mem_limit: 384m
-    logging: *logging
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
-      interval: 30s
-      timeout: 5s
-      start_period: 10s
-      retries: 3
-
-  # A second, isolated Fugleramme that paints the controller's simulated
-  # detections, so simulated birds never touch the real painting or BirdNET-Go.
-  fugleramme-sim:
-    profiles: ["dev"]
-    image: ghcr.io/arnegiacomo/fugleramme:${FUGLERAMME_TAG:-1.1.0}
-    restart: unless-stopped
-    user: "${PUID:-1000}:${PGID:-1000}"
-    environment:
-      TZ: ${TZ:-America/Chicago}
-      FUGLERAMME_DETECTOR_URL: http://painting-controller:8080/sim
-      FUGLERAMME_LOOKBACK_HOURS: "0"               # the controller does the windowing
-      FUGLERAMME_PRIMARY_LANGUAGE: en
-      FUGLERAMME_EXTERNAL_PANEL: "true"
-      FUGLERAMME_EXTERNAL_PANEL_SIZE: ${PANEL_SIZE:-7.3}
-    volumes:
-      - ./data/fugleramme-sim:/data
-    ports:
-      - "${FUGLERAMME_SIM_PORT:-8093}:8080"
-    depends_on:
-      - painting-controller
-    cpus: 1.0
-    mem_limit: 768m
-    logging: *logging

@@ -1,7 +1,7 @@
 # Deployment on BarPi
 
 Everything runs as one Docker Compose project named `bird-painting`. It uses
-its own network and its own ports (8090–8094 and 8554). It never touches the
+its own network and its own ports (8090–8092). It never touches the
 other applications on BarPi:
 
 | Already on BarPi (left alone) | Port |
@@ -30,13 +30,13 @@ GymPi is not used.
 ```bash
 ssh barpi
 cd ~/Documents/projects
-git clone <this repository's remote> bird-painting
+git clone https://github.com/TreySchneider95/bird-painting.git
 cd bird-painting
-./deploy.sh preflight     # arch, docker, compose, ports 8090-8094/8554 free, RAM, disk
+./deploy.sh preflight     # arch, docker, compose, ports 8090-8092 free, RAM, disk
 ./deploy.sh init          # creates .env (mode 600) with your uid/gid
 nano .env                 # set BIRDNET_LATITUDE / BIRDNET_LONGITUDE (2 decimals), PUBLIC_HOST
 ./deploy.sh init          # seeds data/birdnet-go/config/config.yaml once
-./deploy.sh up            # production services only
+./deploy.sh up
 ```
 
 Later updates: `git pull && ./deploy.sh up`. `.env` and `./data` are
@@ -50,11 +50,7 @@ check and prints the URLs:
 | `http://barpi:8090` | BirdNET-Go (detections, settings, live audio) |
 | `http://barpi:8091` | Fugleramme: the painting (kiosk); `/admin` for settings |
 | `http://barpi:8092` | Painting controller: links, API docs at `/docs` |
-| `http://barpi:8092/display/` | Virtual e-ink frame |
-
-To include the Phase 1A test rig (mediamtx, birdsim, fugleramme-sim), use
-`./deploy.sh up --dev`. A later plain `./deploy.sh up` removes it again
-(`--remove-orphans`). The rig's recordings stay in `data/birdsim`.
+| `http://barpi:8092/display/` | Virtual e-ink frame (13.3", until the Pi Zero exists) |
 
 ### What is configured where
 
@@ -65,16 +61,22 @@ To include the Phase 1A test rig (mediamtx, birdsim, fugleramme-sim), use
 | Fugleramme | its admin page (`:8091/admin`) | `FUGLERAMME_*` in `.env` seed only a fresh install; after the first Save the admin page wins |
 | Controller | `.env`, then `./deploy.sh up` | Stateless apart from `data/painting-controller` |
 
-Before the real mic arrives, BirdNET-Go's seeded config lists the test rig's
-RTSP stream (`rtsp://mediamtx:8554/birdsim`). Without `--dev` that stream is
-absent, so BirdNET-Go logs reconnection attempts (with a back-off). That is
-harmless. Replace or remove the stream in BirdNET-Go's settings once the
-Phase 2 mic is in place.
+### Adding the microphone
+
+BirdNET-Go starts with **no audio source**, so until the mic exists it runs
+idle and the painting stays an empty branch. When the Phase 2 mic is ready,
+add it in BirdNET-Go's settings (`:8090` → Settings → Audio):
+
+* **Remote mic** (Pi Zero 2 W running `birdnet-go-remote-mic`): add an RTSP
+  stream such as `rtsp://micpi:8554/garden`, transport TCP.
+* **USB mic on BarPi**: uncomment the `devices` and `group_add` lines under
+  `birdnet-go` in `docker-compose.yml`, run `./deploy.sh up`, then pick the
+  card under audio sources.
 
 ### Credentials
 
 Nothing secret is committed. `.env` (location, optional Fugleramme admin
-password, optional xeno-canto key) is git-ignored and created with mode 600.
+password) is git-ignored and created with mode 600.
 Backups copy it with mode 600 too. BirdNET-Go's own login (if you turn it on)
 lives in its config under `data/`, which is also git-ignored.
 
@@ -82,15 +84,14 @@ lives in its config under `data/`, which is also git-ignored.
 
 * No container is privileged, none mounts the Docker socket, and none gets
   `/dev/snd` (the line is present but commented out for a future USB mic).
-* Fugleramme, the controller and birdsim run as your uid and gid (`PUID`
+* Fugleramme and the controller run as your uid and gid (`PUID`
   and `PGID`). BirdNET-Go's image starts as root only to create its user,
   then runs as `BIRDNET_UID`/`BIRDNET_GID` (set to the same uid).
 * All ports are reachable from the LAN and tailnet, the same as the existing
   apps. Fugleramme's admin page is open unless `FUGLERAMME_ADMIN_PASSWORD`
   is set (a decision for you; see [roadmap.md](roadmap.md)).
 * Default outbound traffic: BirdNET-Go fetches weather (yr.no) and bird
-  images, Fugleramme loads nothing external, and birdsim downloads
-  recordings only when asked to.
+  images, and Fugleramme loads nothing external.
 
 ## Resources
 
@@ -107,10 +108,11 @@ lives in its config under `data/`, which is also git-ignored.
 ### Measured on BarPi: before and after (17 Dec 2026)
 
 Two 5-minute windows sampled every 30 s with `scripts/monitor.sh`: the first
-before anything was started, the second with the whole stack plus the test
-rig running while birdsim streamed recordings into BirdNET-Go.
+before anything was started, the second with the whole stack plus the Phase 1A
+test rig (since removed) streaming recordings into BirdNET-Go. Production
+without the rig, listening to one mic, should sit at or below these numbers.
 
-| | Before | After (`up --dev`) | Change |
+| | Before | After (with test rig) | Change |
 |---|---|---|---|
 | CPU, whole machine (mean / max) | 36.6 % / 43.5 % | 51.5 % / 62.8 % | +15 points ≈ 0.6 of a core |
 | Load average (5 min) | 3.0 | 4.5 | +1.5 |
@@ -123,12 +125,12 @@ rig running while birdsim streamed recordings into BirdNET-Go.
   M2) and runs about 1.1 inferences a second (a 3 s window every 0.8 s), so it
   keeps up with real time with lots of margin. `docker stats` showed it at
   about 22 % of a core; the rest of the increase is ffmpeg decoding the
-  stream, birdsim and mediamtx (the test rig), and Fugleramme rendering.
+  stream, the test rig's player and RTSP server, and Fugleramme rendering.
 * Fugleramme and the controller are idle between changes.
 * `docker stats` cannot show per-container memory on BarPi (see below), so
   the RAM figure is the host's. Locally on an M2 the containers were
-  BirdNET-Go 262 MiB, birdsim 65, fugleramme-sim 56, fugleramme 49,
-  controller 42 and mediamtx 27 MiB.
+  BirdNET-Go 262 MiB, Fugleramme 49 and the controller 42 MiB (the test
+  rig added about 150 MiB more).
 * The baseline load of 3.0 at 37 % CPU shows the existing apps already keep
   some processes waiting (I/O rather than CPU). Nothing got close to
   saturating the four cores.
@@ -174,8 +176,7 @@ service.
 
 Backup briefly stops BirdNET-Go and the controller (a few seconds without
 listening) so their SQLite files are consistent. It then archives all of
-`./data` except `data/birdsim` (downloadable test recordings) and copies
-`.env`. `backups/` is git-ignored. Copy it off the Pi (for example
+`./data` and copies `.env`. `backups/` is git-ignored. Copy it off the Pi (for example
 `rsync -a barpi:Documents/projects/bird-painting/backups/ …`) to survive an SD card failure.
 
 What is in `./data`:
@@ -185,13 +186,12 @@ What is in `./data`:
 | `data/birdnet-go/config` | BirdNET-Go settings |
 | `data/birdnet-go/data` | **Real detections** (`birdnet.db`) and audio clips |
 | `data/fugleramme` | Fugleramme settings and render cache |
-| `data/painting-controller` | Periods, **weekly archives** (PNG + species), simulated data |
-| `data/fugleramme-sim`, `data/birdsim` | Test rig only |
+| `data/painting-controller` | Periods and **weekly archives** (PNG + species) |
 
 ## Upgrades
 
 Versions are pinned in `.env`: `BIRDNET_GO_TAG` (date tags, for example
-`20261122`), `FUGLERAMME_TAG` (semver) and `MEDIAMTX_TAG`. To upgrade:
+`20261122`) and `FUGLERAMME_TAG` (semver). To upgrade:
 
 1. Read the release notes (BirdNET-Go: GitHub releases; Fugleramme: its
    CHANGELOG). Pay attention to changes to `/api/v2/analytics/species/summary`,
@@ -218,14 +218,14 @@ ls backups/
 Rollback asks for confirmation, stops the project, moves the current `./data`
 aside to `data.before-rollback-<timestamp>` (nothing is deleted), restores
 the backup's data and `.env` (so the old image tags come back too), and starts
-again. Test recordings are carried over. Once you are happy, delete the
+again. Once you are happy, delete the
 `data.before-rollback-*` folder yourself.
 
 ## Removing the project
 
 ```bash
 ./deploy.sh down
-docker image rm bird-painting/painting-controller:local bird-painting/birdsim:local
+docker image rm bird-painting/painting-controller:local
 # optional: the upstream images and ./data
 ```
 

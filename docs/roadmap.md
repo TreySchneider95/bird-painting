@@ -7,9 +7,9 @@
 Read the current BirdNET-Go, Fugleramme and birdnet-go-remote-mic sources and
 ran their images. Findings and the feature matrix are in
 [upstream-compatibility.md](upstream-compatibility.md). Outcome: no fork and
-no custom renderer. One companion service covers calendar periods, archives
-and simulation through BirdNET-Go's `/api/v2` contract, which Fugleramme
-already uses.
+no custom renderer. One companion service covers calendar periods and
+archives through BirdNET-Go's `/api/v2` contract, which Fugleramme already
+uses.
 
 ### Phase 1: Compose environment ✅ trial-deployed on BarPi (17 Dec 2026), then removed
 
@@ -23,21 +23,27 @@ already uses.
   without disturbing the existing apps. The before and after resource numbers
   are in [deployment.md](deployment.md). It was then removed completely
   (containers, images, build cache, folder).
-* **Next deployment:** `git clone` / `git pull` into
-  `~/Documents/projects/bird-painting`, production services only.
+* **Next deployment:** `git clone` / `git pull` of
+  `github.com/TreySchneider95/bird-painting` into
+  `~/Documents/projects/bird-painting`.
 
-### Phase 1A: Proof of concept without hardware ✅ validated on BarPi
+### Phase 1A: Proof of concept without hardware ✅ validated on BarPi, rig removed
 
-Run end to end on BarPi, with the Mac as the display:
+Run end to end on BarPi, with the Mac as the display. The test rig that did
+it (RTSP server, birdsong player, simulated detections and clock, a second
+Fugleramme) was then removed from the repository on 17 Dec 2026; it is in
+the Git history at commit `3752f94`. What it showed:
 
 * Real licensed recordings → RTSP → BirdNET-Go → Fugleramme. At production
   settings, cardinal (0.95), robin (1.00), junco (0.97) and goldfinch (1.00)
   were heard and painted. Three weak recordings were correctly not reported,
   the same ones that missed in the local run. Good recordings of those
-  species score 0.96–0.99 (see [testing.md](testing.md)).
+  species scored 0.96–0.99, so recording quality, not the pipeline, decided
+  the misses.
 * Simulated detections and clock on an isolated channel and painter. The
   eight-step accelerated week passed with an archived 6-species painting, and
-  BarPi's own clock was unchanged.
+  BarPi's own clock was unchanged. The same weekly lifecycle is now covered
+  by the controller's tests.
 * Virtual e-ink frame on the Mac at `http://barpi:8092/display/`, showing
   Fugleramme's own 6-colour panel frames.
 
@@ -49,12 +55,12 @@ Two options, both supported by BirdNET-Go without changes:
 |---|---|---|
 | Hardware | Pi Zero 2 W + USB or I²S mic, outdoors (weatherproof enclosure, power) | USB mic on a cable to the outside |
 | Software | `birdnet-go-remote-mic` (Apache 2.0) serving `rtsp://micpi:8554/garden` | Uncomment `/dev/snd` in Compose; pick the card in BirdNET-Go |
-| Change here | Add the stream in BirdNET-Go's settings; remove the test stream | One Compose line |
+| Change here | Add the stream in BirdNET-Go's settings | Two Compose lines, then pick the card |
 | Trade-off | Mic can sit where the birds are; Wi-Fi drops are handled by BirdNET-Go's reconnect back-off (seen working in tests) | Fewer moving parts, but BarPi's location decides what it hears |
 
 Before buying, `birdnet-go-remote-mic` can be tried on BarPi or the Mac with
 its `file:` device (it loops recordings over RTSP) to check its stream format
-with BirdNET-Go. The test rig's mediamtx already proves the RTSP path itself.
+with BirdNET-Go. Phase 1A already proved the RTSP path into BirdNET-Go.
 
 Exit criteria: a week of real detections with a plausible species list. If
 false positives get through, tune the threshold and false-positive filter.
@@ -96,10 +102,10 @@ buttons to `/press`. It targets Pimoroni's Inky Impression panels. So the Pi
 Zero needs no code from this project, only that example installed and
 pointed at `http://barpi:8091`.
 
-1. Pick the panel. Use the virtual display's size presets to compare 7.3" and
-   13.3" layouts on the Mac first.
-2. Set `PANEL_SIZE` (or the panel size in Fugleramme's admin) to match.
-3. Pi Zero: Raspberry Pi OS Lite, Wi-Fi with Tailscale (so `barpi` resolves),
+1. ~~Pick the panel~~: the **13.3" Spectra 6** (Pimoroni Inky Impression
+   13.3", 1600 × 1200), hung landscape. `PANEL_SIZE=13.3` is the default, and
+   the virtual display defaults to it too.
+2. Pi Zero 2 W (with header, "WH"): Raspberry Pi OS Lite, Wi-Fi with Tailscale (so `barpi` resolves),
    then Fugleramme's `examples/inky/install.sh`, with its frame URL set to
    `http://barpi:8091`.
 
@@ -123,23 +129,13 @@ begins), from the first deployment. A shared-branch scene was mocked up (17 Dec 
 per-species artwork without perches and a plan for busy weeks.
 
 1. ~~Station location~~: set in BarPi's `.env` (two decimals), not in Git.
-2. **Where the test rig lives.** The production deployment on BarPi will
-   not include the test rig. Testing can run on the Mac against a local copy
-   of the stack (as in the first local run). Alternatively, the test rig can
-   be split out of this repository.
+2. ~~Where the test rig lives~~: removed from the repository after Phase 1A
+   (it is in the Git history).
 3. ~~When the live painting becomes a calendar week~~: from the first
    deployment.
-4. **Test audio in the real history.** Recordings played by the test rig
-   become genuine detections in BirdNET-Go's database (tagged with source
-   "Simulated garden"). Options: (a) accept it before the real mic exists and
-   delete them in BirdNET-Go's UI later; (b) once the real mic is in, run a
-   second BirdNET-Go for the test rig with its own data (about 260 MiB RAM
-   more); (c) stop audio tests on BarPi once the mic is in and use the Mac for
-   them.
+4. ~~Test audio in the real history~~: moot; no test audio is played any more.
 5. **Microphone.** Remote Pi Zero 2 W mic (planned) or USB mic on BarPi?
-6. **Panel for the Pi Zero.** 7.3" or 13.3" Spectra 6 (or another size
-   Fugleramme supports). This sets `PANEL_SIZE`, the Pi Zero's driver and the
-   hardware purchase.
+6. ~~Panel for the Pi Zero~~: 13.3" Spectra 6, landscape.
 7. **Fugleramme admin password.** Its admin page is open to the LAN and
    tailnet by default. Set `FUGLERAMME_ADMIN_PASSWORD` before the first start
    if that is not acceptable.
@@ -154,6 +150,4 @@ per-species artwork without perches and a plan for busy weeks.
 11. **Detection threshold.** 0.8 (Fugleramme's recommendation) favours a
     clean painting over catching every bird. Keep it, or lower it once real
     data shows what is being missed?
-12. **Where this repository lives.** It is a local Git repository with nothing
-    committed yet. Should it be pushed somewhere, such as a private GitHub
-    repository, to deploy from?
+12. ~~Where this repository lives~~: `github.com/TreySchneider95/bird-painting`.
