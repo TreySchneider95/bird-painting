@@ -21,7 +21,7 @@ class Settings(BaseModel):
     catalog_path: Path = Path("/catalog/species.json")
 
     birdnet_go_url: str = "http://birdnet-go:8080"
-    live_channel_enabled: bool = False
+    live_channel_enabled: bool = True
     live_frame_url: str | None = "http://fugleramme:8080"
     sim_frame_url: str | None = "http://fugleramme-sim:8080"
     public_host: str = "barpi"

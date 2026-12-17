@@ -2,8 +2,8 @@
 
 A painting that fills with the birds heard in the garden. **BirdNET-Go**
 listens and identifies; **Fugleramme** paints. Each week starts on Monday with
-an empty branch, fills with birds as they are heard, and is archived when the
-next week begins. Processing runs on BarPi; the display will be a
+an empty branch, fills with birds as they are heard (as Fugleramme's own
+collage of plates), and is archived when the next week begins. Processing runs on BarPi; the display will be a
 Raspberry Pi Zero driving a colour e-ink panel. Until that exists, a browser
 on the Mac stands in for it.
 
@@ -13,10 +13,11 @@ weekly archives, and an isolated simulation (simulated detections and a
 simulated clock) for testing.
 
 ```
-outdoor mic ─RTSP─▶ BirdNET-Go :8090 ──/api/v2──▶ Fugleramme :8091 ──frame.png──▶ Pi Zero + e-ink
-                         │                              ▲
-                         └──/api/v2──▶ painting-controller :8092 ── /live (calendar week, archives)
-                                                    │
+outdoor mic ─RTSP─▶ BirdNET-Go :8090 ──/api/v2──▶ painting-controller :8092
+                                                            │ /live: this calendar week, archives
+                                                            ▼
+                                                    Fugleramme :8091 ──frame.png──▶ Pi Zero + e-ink
+
          test rig (--dev): birdsim :8094 ─▶ mediamtx :8554 ─▶ BirdNET-Go
                            simulated detections ─▶ /sim ─▶ fugleramme-sim :8093
                            virtual e-ink frame: :8092/display/
@@ -27,7 +28,7 @@ outdoor mic ─RTSP─▶ BirdNET-Go :8090 ──/api/v2──▶ Fugleramme :80
 | Phase | State |
 |---|---|
 | 0. Upstream investigation | ✅ [upstream-compatibility.md](docs/upstream-compatibility.md) |
-| 1. Docker Compose environment for BarPi | ✅ deployed on BarPi (`~/Documents/projects/bird-painting`, with the `--dev` test rig) |
+| 1. Docker Compose environment for BarPi | ✅ trial-deployed on BarPi, measured, then removed; to be deployed with `git pull` |
 | 1A. Proof of concept without hardware | ✅ validated end to end on BarPi, Mac as the display ([testing.md](docs/testing.md)) |
 | 2. Outdoor mic · 3. Weekly live painting · 4. Frame · 5. Upstream PRs | planned ([roadmap.md](docs/roadmap.md)) |
 

@@ -11,7 +11,7 @@ no custom renderer. One companion service covers calendar periods, archives
 and simulation through BirdNET-Go's `/api/v2` contract, which Fugleramme
 already uses.
 
-### Phase 1: Compose environment ✅ deployed on BarPi (17 Dec 2026)
+### Phase 1: Compose environment ✅ trial-deployed on BarPi (17 Dec 2026), then removed
 
 * `docker-compose.yml`: BirdNET-Go, Fugleramme and the painting-controller,
   with pinned tags, health checks, persistent `./data`, automatic restart, an
@@ -19,9 +19,12 @@ already uses.
   privileged containers and no secrets in Git.
 * `deploy.sh`: preflight, init, up, down, status, logs, backup, upgrade,
   rollback and metrics.
-* Running on BarPi in `~/Documents/projects/bird-painting` with the `--dev`
-  test rig. The existing apps were untouched (still up from before). The
-  before and after resource numbers are in [deployment.md](deployment.md).
+* A trial deployment on BarPi (with the `--dev` test rig) passed every check
+  without disturbing the existing apps. The before and after resource numbers
+  are in [deployment.md](deployment.md). It was then removed completely
+  (containers, images, build cache, folder).
+* **Next deployment:** `git clone` / `git pull` into
+  `~/Documents/projects/bird-painting`, production services only.
 
 ### Phase 1A: Proof of concept without hardware ✅ validated on BarPi
 
@@ -58,8 +61,9 @@ false positives get through, tune the threshold and false-positive filter.
 
 ### Phase 3: Weekly live painting and archive
 
-* Switch the live painting from rolling 7 days to the calendar week (no code
-  change; see [architecture.md](architecture.md#switching-the-live-painting-to-weekly-mode)).
+* ~~Switch the live painting from rolling 7 days to the calendar week~~:
+  the calendar week is the default from the first deployment (see
+  [architecture.md](architecture.md#calendar-weeks-the-default-and-the-rolling-alternative)).
 * Let the first real Monday archive happen and check it.
 * A small gallery page for past weeks on the controller (the API already
   exists: `/api/v1/live/history`). Build it only if browsing archives turns out
@@ -84,17 +88,20 @@ with an ETag. A client needs no image processing:
 4. If BarPi is unreachable, keep the current picture.
 
 The virtual display follows exactly these steps, so the behaviour seen on the
-Mac carries over. On the Pi Zero this is a short Python service using the
-panel maker's driver library (for example Pimoroni's `inky` for its Spectra 6
-"Inky Impression" HATs). It is the one new component Phase 4 needs, and it
-is written once the panel is chosen. Before then there is nothing to build
-against.
+Mac carries over. **Fugleramme already ships this client:**
+`examples/inky/` in its repository (`main.py`, `config.py`, `install.sh`) runs
+on a Pi that does not run Fugleramme. It polls `/frame.png` with the ETag,
+keeps the picture when the frame is unreachable, and forwards the panel's
+buttons to `/press`. It targets Pimoroni's Inky Impression panels. So the Pi
+Zero needs no code from this project, only that example installed and
+pointed at `http://barpi:8091`.
 
 1. Pick the panel. Use the virtual display's size presets to compare 7.3" and
    13.3" layouts on the Mac first.
 2. Set `PANEL_SIZE` (or the panel size in Fugleramme's admin) to match.
 3. Pi Zero: Raspberry Pi OS Lite, Wi-Fi with Tailscale (so `barpi` resolves),
-   the panel's driver, and the client as a systemd service.
+   then Fugleramme's `examples/inky/install.sh`, with its frame URL set to
+   `http://barpi:8091`.
 
 (For ESP32-based frames instead of a Pi Zero, the community repository
 `fugleramme/clients` already has firmware that uses `/frame.e6`.)
@@ -109,13 +116,19 @@ anything here.
 
 ## Decisions that need your input
 
+Settled: **the look of the painting** is Fugleramme's own collage, filling
+over a **calendar week** (empty on Monday 00:00, archived when the next week
+begins), from the first deployment. A shared-branch scene was mocked up (17 Dec 2026,
+[`mockups/branch/`](../mockups/branch/README.md)) and set aside: it would need
+per-species artwork without perches and a plan for busy weeks.
+
 1. ~~Station location~~: set in BarPi's `.env` (two decimals), not in Git.
-2. **Keep the test rig running?** It is deployed with `--dev`. The rig costs
-   some CPU even when idle, mostly BirdNET-Go analysing the (silent) test
-   stream. `./deploy.sh up` without `--dev` removes it; the recordings are
-   kept.
-3. **When the live painting becomes a calendar week.** Keep Phase 1's rolling
-   7 days until the real mic is in (recommended), or switch at once?
+2. **Where the test rig lives.** The production deployment on BarPi will
+   not include the test rig. Testing can run on the Mac against a local copy
+   of the stack (as in the first local run). Alternatively, the test rig can
+   be split out of this repository.
+3. ~~When the live painting becomes a calendar week~~: from the first
+   deployment.
 4. **Test audio in the real history.** Recordings played by the test rig
    become genuine detections in BirdNET-Go's database (tagged with source
    "Simulated garden"). Options: (a) accept it before the real mic exists and

@@ -27,9 +27,8 @@ flowchart LR
   end
   mic(["outdoor mic<br/>(Phase 2)"]) -. RTSP .-> bng
   bs -- Opus over RTSP --> mtx -- RTSP --> bng
-  bng -- "/api/v2" --> fr
   bng -- "/api/v2" --> pc
-  pc -- "/live/api/v2 (Phase 3)" -.-> fr
+  pc -- "/live/api/v2 (this week)" --> fr
   pc -- "/sim/api/v2" --> frs
   fr -- "frame.png / collage.png" --> pc
   frs -- "frame.png / collage.png" --> pc
@@ -164,25 +163,36 @@ The `sim` channel never touches BirdNET-Go's database or the host clock.
 Keys: **F** fullscreen, **S** settings. `?channel=sim` or `?channel=live`
 picks the painting.
 
-## Switching the live painting to weekly mode
+## Calendar weeks (the default) and the rolling alternative
 
-Phase 1 runs Fugleramme against BirdNET-Go directly with a rolling 7-day
-window (`FUGLERAMME_LOOKBACK_HOURS=168`). That is the smallest working setup,
-and it needs no companion service on the real data path. To make the real
-painting a calendar week that archives every Monday:
+The live painting is a **calendar week**: it starts empty on Monday 00:00
+(America/Chicago), fills as birds are heard, and is archived when the next
+week begins. Fugleramme reads the controller's `/live` facade with lookback
+**All time** (`0`), so the controller's period alone decides what is painted.
+The defaults in `.env.example` and `docker-compose.yml` set this up:
 
-1. Set `LIVE_CHANNEL_ENABLED=true` (and `PERIOD_MODE`, `WEEK_START` as
-   wanted) in `.env`, then `./deploy.sh up`.
-2. In Fugleramme's admin page (`http://barpi:8091/admin`), set the
-   **detector URL** to `http://painting-controller:8080/live` and **lookback**
-   to **All time**, then Save. (The `FUGLERAMME_*` variables in `.env` only
-   seed a fresh install; after the first Save, the admin page wins.)
-3. Check that `GET http://barpi:8092/api/v1/live/painting` shows the
-   current week and its birds.
+* `LIVE_CHANNEL_ENABLED=true`, `PERIOD_MODE=weekly`, `WEEK_START=monday`
+* `FUGLERAMME_DETECTOR_URL=http://painting-controller:8080/live`,
+  `FUGLERAMME_LOOKBACK_HOURS=0`, collage mode
+* `PERCH_REGIONS=north-america`: an empty week starts on Fugleramme's jack
+  pine bough rather than a perch from another continent
 
-To undo, set the detector URL back to `http://birdnet-go:8080` and lookback
-to 168 hours. No data is lost either way, because BirdNET-Go's database is
-never written to by the controller.
+Check it with `GET http://barpi:8092/api/v1/live/painting`, which shows the
+current week and its birds.
+
+`PERIOD_MODE` can also be `daily`, `monthly`, `yearly`, `all_time`, `manual`
+or `rolling` (see the table above). Change it in `.env`, then
+`./deploy.sh up`.
+
+### Rolling window instead of calendar weeks
+
+To have Fugleramme read BirdNET-Go directly with a sliding 7 days (no Monday
+reset, no archives), set its **detector URL** to `http://birdnet-go:8080` and
+**lookback** to **Last week** in its admin page (`http://barpi:8091/admin`),
+then Save. Set them back to `http://painting-controller:8080/live` and
+**All time** to return. The `FUGLERAMME_*` variables in `.env` only seed a
+fresh install; after the first Save, the admin page wins. No data is lost
+either way, because the controller never writes to BirdNET-Go's database.
 
 ## Known limitations (from upstream behaviour, by design not patched)
 
@@ -191,6 +201,10 @@ never written to by the controller.
   or incremental placement would need a change in Fugleramme; it is listed
   as an upstream contribution candidate in
   [upstream-compatibility.md](upstream-compatibility.md).
+* **The painting depends on the controller.** Fugleramme reads detections
+  through `/live`, so while the controller is down the page is not updated
+  (the panel keeps showing its last frame). Compose restarts it, and
+  Fugleramme starts only once the controller reports healthy.
 * **Species without artwork are left out.** Fugleramme paints only species
   it has a plate for. Harris's Sparrow is in the catalog to exercise this.
   The controller still counts and archives such species.

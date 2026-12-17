@@ -28,16 +28,19 @@ GymPi is not used.
 ## First install
 
 ```bash
-# from the Mac: copy the checkout (no .git, data or .env) into BarPi's projects folder
-rsync -a --exclude .git --exclude data --exclude .env --exclude backups ./ barpi:Documents/projects/bird-painting/
 ssh barpi
-cd ~/Documents/projects/bird-painting
+cd ~/Documents/projects
+git clone <this repository's remote> bird-painting
+cd bird-painting
 ./deploy.sh preflight     # arch, docker, compose, ports 8090-8094/8554 free, RAM, disk
 ./deploy.sh init          # creates .env (mode 600) with your uid/gid
 nano .env                 # set BIRDNET_LATITUDE / BIRDNET_LONGITUDE (2 decimals), PUBLIC_HOST
 ./deploy.sh init          # seeds data/birdnet-go/config/config.yaml once
 ./deploy.sh up            # production services only
 ```
+
+Later updates: `git pull && ./deploy.sh up`. `.env` and `./data` are
+git-ignored, so a pull never touches them.
 
 `up` builds the controller image, starts the services, waits for every health
 check and prints the URLs:
@@ -198,8 +201,7 @@ Versions are pinned in `.env`: `BIRDNET_GO_TAG` (date tags, for example
 3. Run `./deploy.sh upgrade`. It makes a `pre-upgrade-<timestamp>` backup,
    pulls the new tags, restarts, waits for health checks and prints the
    rollback command.
-4. Check the painting and `curl http://barpi:8092/api/v1/live/painting`
-   (if the live channel is enabled).
+4. Check the painting and `curl http://barpi:8092/api/v1/live/painting`.
 
 The controller's tests (`painting-controller/tests/test_facade.py`) contain
 the BirdNET-Go response shapes it expects. If an upstream release changes

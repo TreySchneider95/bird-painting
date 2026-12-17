@@ -53,9 +53,12 @@ services:
     environment:
       TZ: ${TZ:-America/Chicago}
       # FUGLERAMME_* are seeds: they apply until the first Save on /admin.
-      FUGLERAMME_DETECTOR_URL: ${FUGLERAMME_DETECTOR_URL:-http://birdnet-go:8080}
+      # Calendar week: the controller's /live facade decides the period (lookback 0 = all time).
+      FUGLERAMME_DETECTOR_URL: ${FUGLERAMME_DETECTOR_URL:-http://painting-controller:8080/live}
       FUGLERAMME_DETECTOR_PUBLIC_URL: http://${PUBLIC_HOST:-barpi}:${BIRDNET_GO_PORT:-8090}
-      FUGLERAMME_LOOKBACK_HOURS: ${FUGLERAMME_LOOKBACK_HOURS:-168}
+      FUGLERAMME_LOOKBACK_HOURS: ${FUGLERAMME_LOOKBACK_HOURS:-0}
+      FUGLERAMME_MODE: collage
+      FUGLERAMME_PERCH_REGIONS: ${PERCH_REGIONS:-north-america}   # the empty week's branch
       FUGLERAMME_PRIMARY_LANGUAGE: en
       FUGLERAMME_EXTERNAL_PANEL: "true"            # serves /frame.png and /frame.e6
       FUGLERAMME_EXTERNAL_PANEL_SIZE: ${PANEL_SIZE:-7.3}
@@ -66,7 +69,10 @@ services:
     ports:
       - "${FUGLERAMME_PORT:-8091}:8080"
     depends_on:
-      - birdnet-go
+      birdnet-go:
+        condition: service_started
+      painting-controller:
+        condition: service_healthy
     cpus: 1.0
     mem_limit: 768m
     logging: *logging
@@ -81,7 +87,7 @@ services:
     environment:
       TZ: ${TZ:-America/Chicago}
       BIRDNET_GO_URL: http://birdnet-go:8080
-      LIVE_CHANNEL_ENABLED: ${LIVE_CHANNEL_ENABLED:-false}
+      LIVE_CHANNEL_ENABLED: ${LIVE_CHANNEL_ENABLED:-true}
       LIVE_FRAME_URL: http://fugleramme:8080
       SIM_FRAME_URL: http://fugleramme-sim:8080
       PERIOD_MODE: ${PERIOD_MODE:-weekly}

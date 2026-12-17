@@ -93,8 +93,8 @@ need an upstream change. ❌ not available.
 | Paint the detected birds | – | ✅ | Fugleramme |
 | Each bird once, however often it is heard | – | ✅ groups by species | Verified in the fast-week test (step 4) |
 | Empty branch when nothing is heard | – | ✅ `perches/` | Verified at the start of each simulated week |
-| Rolling "last 7 days" painting | – | ✅ lookback 168 h | ⚙️ Phase 1 default |
-| **Calendar week, Monday 00:00 boundary** | ❌ (date filters only) | ❌ (rolling hours only) | 🧩 controller facade `/live`, lookback 0 |
+| Rolling "last 7 days" painting | – | ✅ lookback 168 h | ⚙️ available; not the default |
+| **Calendar week, Monday 00:00 boundary** | ❌ (date filters only) | ❌ (rolling hours only) | 🧩 controller facade `/live`, lookback 0 (the default) |
 | Daily / monthly / yearly / manual periods | ❌ | ❌ (daily via `-1` only) | 🧩 `PERIOD_MODE` |
 | **Archive each finished week** | ❌ | ❌ | 🧩 controller (species list + `/collage.png`) |
 | Browse past weeks | ❌ | ❌ | 🧩 `GET /api/v1/<channel>/history` (a gallery UI is Phase 3) |
@@ -109,7 +109,7 @@ need an upstream change. ❌ not available.
 | Virtual e-ink display on the Mac | – | ✅ kiosk at `/` (full colour) | 🧩 `/display/` adds the panel palette, size and rotation |
 | Species without artwork | – | ✅ omitted gracefully | Counted and archived by the controller |
 | **Stable bird placement across the week** | – | ❌ repacks on change | ⬆️ upstream candidate (below) |
-| Natural placement on the branch | – | partial (perches artwork) | ⬆️ upstream candidate (below) |
+| Birds sharing one branch | – | ❌ plates collage once birds arrive | Decided against (17 Dec 2026): Fugleramme's collage is the look. Mock-up in [`mockups/branch/`](../mockups/branch/README.md) |
 | Health checks | ✅ | ✅ | ⚙️ plus controller and birdsim checks in Compose |
 | Pinned versions, upgrade and rollback | ✅ date tags | ✅ semver tags | ⚙️ `.env` tags; `deploy.sh upgrade` and `rollback` |
 
@@ -119,7 +119,9 @@ need an upstream change. ❌ not available.
   published images, documented settings and the `/api/v2` contract.
 * **No custom renderer.** Fugleramme already paints, dithers for Spectra 6
   and serves panel-native frames. The virtual display only previews what a
-  panel would show.
+  panel would show. A shared-branch scene (every bird on one branch) was
+  mocked up and set aside: each cut-out carries its own perch, so it would
+  need per-species art work, and the collage already tells the week's story.
 * **No writes to BirdNET-Go's database.** Simulated data has its own store.
 * **No separate e-ink protocol.** `/frame.png` and `/frame.e6` with ETags
   already are one.

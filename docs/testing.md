@@ -40,7 +40,7 @@ scripts/bp status
 | Open on the Mac | What |
 |---|---|
 | `http://barpi:8092/display/?channel=sim` | Virtual e-ink frame, simulated painting |
-| `http://barpi:8092/display/?channel=live` | Virtual e-ink frame, live painting (needs `LIVE_CHANNEL_ENABLED=true`; otherwise use `:8091`) |
+| `http://barpi:8092/display/?channel=live` | Virtual e-ink frame, live painting (this calendar week) |
 | `http://barpi:8094` | Audio simulator UI: library, play, queue, heard / not heard |
 | `http://barpi:8091` / `:8093` | Fugleramme's own kiosk view, live / simulated |
 | `http://barpi:8090` | BirdNET-Go: watch detections arrive |
